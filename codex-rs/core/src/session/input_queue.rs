@@ -488,11 +488,7 @@ impl InputQueue {
     ) -> Result<(), Vec<T>> {
         let accepted = {
             let mut turn_state = turn_state.lock().await;
-            if turn_state.pending_input.is_closed() {
-                return Err(input);
-            }
-            push_turn_input_if_open(&mut turn_state, input.into_iter().map(Into::into).collect())
-                .expect("turn input cannot close while its lock is held")
+            push_turn_input_if_open(&mut turn_state, input, Into::into)?
         };
         self.signal_activity(accepted);
         Ok(())
@@ -615,13 +611,15 @@ impl InputQueue {
 
 /// Checks admission and reopens mailbox delivery under the owning turn-state lock.
 /// Returns the newly admitted batch's activity, not the aggregate pending activity.
-pub(super) fn push_turn_input_if_open(
+pub(super) fn push_turn_input_if_open<T>(
     turn_state: &mut TurnState,
-    input: Vec<InputQueueEntry>,
-) -> Result<InputQueueActivity, Vec<InputQueueEntry>> {
+    input: Vec<T>,
+    into_entry: impl FnMut(T) -> InputQueueEntry,
+) -> Result<InputQueueActivity, Vec<T>> {
     if turn_state.pending_input.is_closed() {
         return Err(input);
     }
+    let input: Vec<_> = input.into_iter().map(into_entry).collect();
     let activity = input.iter().map(|entry| entry.input.wait_activity()).max();
     let queue_only_mail =
         !input.is_empty() && input.iter().all(|entry| entry.input.is_queue_only_mail());

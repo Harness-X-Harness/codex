@@ -78,19 +78,10 @@ impl Session {
         let mut turn_state = active_turn.turn_state.lock().await;
         // A completion slot can remain occupied after its final input snapshot.
         // Check before converting input so rejection preserves the original T.
-        if turn_state.pending_input.is_closed() {
-            return Err(input);
-        }
-        let queued = input
-            .into_iter()
-            .map(Into::into)
-            .map(PendingTurnInput::ResponseItem)
-            .map(super::input_queue::InputQueueEntry::from)
-            .collect();
-        let Ok(activity) = super::input_queue::push_turn_input_if_open(&mut turn_state, queued)
-        else {
-            unreachable!("turn input cannot close while its lock is held");
-        };
+        let activity =
+            super::input_queue::push_turn_input_if_open(&mut turn_state, input, |item| {
+                PendingTurnInput::ResponseItem(item.into()).into()
+            })?;
         drop(turn_state);
         self.input_queue.signal_activity(activity);
         Ok(())
@@ -113,19 +104,10 @@ impl Session {
             return Err(input);
         }
         let mut turn_state = active_turn.turn_state.lock().await;
-        if turn_state.pending_input.is_closed() {
-            return Err(input);
-        }
-        let queued = input
-            .into_iter()
-            .map(ResponseItemEnvelope::new)
-            .map(PendingTurnInput::ResponseItem)
-            .map(super::input_queue::InputQueueEntry::from)
-            .collect();
-        let Ok(activity) = super::input_queue::push_turn_input_if_open(&mut turn_state, queued)
-        else {
-            unreachable!("turn input cannot close while its lock is held");
-        };
+        let activity =
+            super::input_queue::push_turn_input_if_open(&mut turn_state, input, |item| {
+                PendingTurnInput::ResponseItem(ResponseItemEnvelope::new(item)).into()
+            })?;
         drop(turn_state);
         self.input_queue.signal_activity(activity);
         Ok(())
