@@ -15,6 +15,7 @@ use codex_protocol::openai_models::ModelInfo;
 use codex_protocol::openai_models::ReasoningEffort;
 use codex_protocol::protocol::SessionSource;
 use codex_rollout_trace::InferenceTraceContext;
+use codex_thread_context_ids_test_support::thread_context_ids;
 use core_test_support::TestCodexResponsesRequestKind;
 use core_test_support::responses::ev_completed;
 use core_test_support::responses::mount_sse_once;
@@ -92,7 +93,7 @@ wire_api = "grok_responses"
         codex_model_provider::create_model_provider(provider, /*auth_manager*/ None),
         AgentIdentityAuthPolicy::JwtOnly,
         thread,
-        codex_protocol_test_support::uuid_v7_item_id_generator_for_test(),
+        thread_context_ids(),
         SessionSource::Exec,
         "test_originator".into(),
         /*model_verbosity*/ None,

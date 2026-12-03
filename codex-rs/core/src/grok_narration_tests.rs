@@ -25,9 +25,8 @@ fn reasoning(summary: &str, signature: Option<&str>) -> ResponseItem {
 
 #[test]
 fn narration_signature_becomes_commentary_and_thinking_does_not() {
-    let item_id_generator = codex_protocol_test_support::uuid_v7_item_id_generator_for_test();
-    let commentary_turn_item =
-        |item: &ResponseItem| super::commentary_turn_item(item, &item_id_generator);
+    let context_ids = codex_thread_context_ids_test_support::thread_context_ids();
+    let commentary_turn_item = |item: &ResponseItem| super::commentary_turn_item(item, &context_ids);
     assert!(signature_marks_narration(&signature_with_kind(
         b"narration"
     )));

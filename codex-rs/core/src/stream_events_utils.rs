@@ -520,7 +520,7 @@ pub(crate) async fn handle_output_item_done(
                 if ctx.step_context.turn.provider.api_dialect() == codex_api::ApiDialect::Grok
                     && let Some(commentary) = crate::grok_narration::commentary_turn_item(
                         &item,
-                        &ctx.sess.item_id_generator,
+                        &ctx.sess.context_ids,
                     )
                 {
                     // Display copy only. The reasoning response item remains the model record.

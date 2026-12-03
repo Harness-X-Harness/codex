@@ -4,7 +4,6 @@
 //! commentary message and is not written back as a response item.
 
 use base64::Engine as _;
-use codex_protocol::ItemIdGenerator;
 use codex_protocol::items::AgentMessageContent;
 use codex_protocol::items::AgentMessageItem;
 use codex_protocol::items::TurnItem;
@@ -12,10 +11,11 @@ use codex_protocol::models::MessagePhase;
 use codex_protocol::models::ReasoningItemContent;
 use codex_protocol::models::ReasoningItemReasoningSummary;
 use codex_protocol::models::ResponseItem;
+use codex_thread_context_ids::ThreadContextIds;
 
 pub(crate) fn commentary_turn_item(
     item: &ResponseItem,
-    item_id_generator: &ItemIdGenerator,
+    context_ids: &ThreadContextIds,
 ) -> Option<TurnItem> {
     let ResponseItem::Reasoning {
         summary,
@@ -36,7 +36,7 @@ pub(crate) fn commentary_turn_item(
     }
     Some(TurnItem::AgentMessage(AgentMessageItem {
         moderation: None,
-        id: item_id_generator("msg").to_string(),
+        id: context_ids.next_item("msg").to_string(),
         content: vec![AgentMessageContent::Text { text }],
         phase: Some(MessagePhase::Commentary),
         memory_citation: None,
