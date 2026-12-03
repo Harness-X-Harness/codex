@@ -973,6 +973,15 @@ async fn closed_running_queue_rejects_before_consuming_steer_or_hook_input() {
         client_id: Some("retry-client".to_string()),
     };
     let mut input = original_input.clone();
+    let original_additional_context = Some(BTreeMap::from([(
+        "late-context".to_string(),
+        AdditionalContextEntry {
+            value: "Must remain available to the fallback.".to_string(),
+            name: None,
+            kind: codex_protocol::protocol::AdditionalContextKind::Application,
+        },
+    )]));
+    let mut additional_context = original_additional_context.clone();
     let original_context = session.state.lock().await.additional_context.clone();
     let expected_next_order = session.reserve_user_input_order().await + 1;
     let original_workspace_kind = turn_context.turn_metadata_state.workspace_kind();
@@ -982,14 +991,7 @@ async fn closed_running_queue_rejects_before_consuming_steer_or_hook_input() {
             .steer_input(
                 &mut input,
                 /*sender_messages*/ None,
-                BTreeMap::from([(
-                    "late-context".to_string(),
-                    AdditionalContextEntry {
-                        value: "Must remain available to the fallback.".to_string(),
-                        name: None,
-                        kind: codex_protocol::protocol::AdditionalContextKind::Application,
-                    },
-                )]),
+                &mut additional_context,
                 Some(&turn_context.sub_id),
                 /*required_final_output_json_schema*/ None,
                 ResponsesApiClientMetadataUpdate {
@@ -1008,6 +1010,7 @@ async fn closed_running_queue_rejects_before_consuming_steer_or_hook_input() {
         Err(NotSubmittedReason::NoActiveTurn)
     );
     assert_eq!(input, original_input);
+    assert_eq!(additional_context, original_additional_context);
     assert_eq!(
         session.state.lock().await.additional_context,
         original_context

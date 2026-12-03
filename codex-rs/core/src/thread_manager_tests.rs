@@ -3967,8 +3967,9 @@ async fn thread_models_manager_reuses_only_the_same_route_catalog_and_auth_scope
     let original = manager.get_models_manager();
     let models_for = |config: &Config, credentials: &Arc<AuthManager>| {
         manager.state.model_catalog.for_config(
-            config,
+            &config.model_provider,
             config.model_catalog.as_ref(),
+            config.features.enabled(Feature::ApiKeyModelDiscovery),
             codex_model_provider::ProviderAuthContext {
                 credentials: Arc::clone(credentials),
                 runtime_auth: None,

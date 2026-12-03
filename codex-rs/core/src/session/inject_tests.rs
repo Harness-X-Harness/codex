@@ -1,3 +1,4 @@
+use crate::session::InputQueueEntry;
 use crate::session::TurnInput;
 use crate::session::input_queue::InputQueueActivity;
 use crate::session::tests::make_session_and_context_with_auth_and_config_and_rx;
@@ -74,7 +75,7 @@ async fn generic_inject_preserves_envelopes_and_reserved_open_slot() {
             .iter()
             .cloned()
             .map(TurnInput::ResponseItem)
-            .map(super::input_queue::InputQueueEntry::from)
+            .map(InputQueueEntry::from)
             .collect::<Vec<_>>()
     );
     turn_state
