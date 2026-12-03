@@ -1106,6 +1106,17 @@ impl Session {
         {
             return Err(NotSubmittedReason::ActiveTurnOutputSchemaMismatch);
         }
+        // Completion detaches the task under the active-turn lock before closing
+        // its queue. Reject defensively before consuming input or changing context.
+        if active_turn
+            .turn_state
+            .lock()
+            .await
+            .pending_input
+            .is_closed()
+        {
+            return Err(NotSubmittedReason::NoActiveTurn);
+        }
         active_task
             .turn_context
             .turn_metadata_state
@@ -1133,15 +1144,21 @@ impl Session {
         };
         self.bind_realtime_handoffs_to_turn(std::slice::from_ref(&input), active_turn_id)
             .await;
-        self.input_queue
-            .extend_pending_input_and_notify_for_turn_state(
-                active_turn.turn_state.as_ref(),
-                vec![InputQueueEntry {
-                    input,
-                    additional_context: additional_context.take().map(SubmittedAdditionalContext),
-                }],
-            )
-            .await;
+        assert!(
+            self.input_queue
+                .extend_pending_input_and_notify_for_turn_state(
+                    active_turn.turn_state.as_ref(),
+                    vec![InputQueueEntry {
+                        input,
+                        additional_context: additional_context
+                            .take()
+                            .map(SubmittedAdditionalContext),
+                    }],
+                )
+                .await
+                .is_ok(),
+            "active-turn lock keeps the running task's input queue open"
+        );
         Ok((
             active_turn_id.clone(),
             active_task.turn_context.root_turn_id(),
