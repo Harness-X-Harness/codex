@@ -57,7 +57,6 @@ pub(crate) fn static_model_catalog() -> ModelsResponse {
             apply_patch_tool_type: None,
             structured_edit_tool_type: Some(StructuredEditToolType::ExactMatch),
             web_search_tool_type: WebSearchToolType::Text,
-            web_search_provider: None,
             truncation_policy: TruncationPolicyConfig::bytes(/*limit*/ 10_000),
             supports_image_detail_original: false,
             context_window: Some(GROK_CONTEXT_WINDOW),
