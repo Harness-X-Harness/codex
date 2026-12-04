@@ -19,7 +19,7 @@ codex-protocol = { workspace = true }
 codex-tool-call-id = { workspace = true }
 http = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
-serde_json = { workspace = true, features = ["raw_value"] }
+serde_json = { workspace = true, features = ["arbitrary_precision", "raw_value"] }
 sha2 = { workspace = true }
 tracing = { workspace = true }
 zstd = { workspace = true }
