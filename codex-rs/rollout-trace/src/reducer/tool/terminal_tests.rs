@@ -772,7 +772,7 @@ fn whole_number_stdin_replay_joins_runtime_sessions_and_preserves_limits() -> an
         writer.append_with_context(
             trace_context("turn-1"),
             RawTraceEventPayload::ToolCallStarted {
-                tool_call_id: "tool-exec".to_string(),
+                tool_call_id: "tool-exec".into(),
                 model_visible_call_id: None,
                 code_mode_runtime_tool_id: None,
                 requester: crate::raw_event::RawToolCallRequester::Model,
@@ -789,7 +789,7 @@ fn whole_number_stdin_replay_joins_runtime_sessions_and_preserves_limits() -> an
             trace_context("turn-1"),
             RawTraceEventPayload::ToolCallRuntimeStarted {
                 kind: ToolCallKind::ExecCommand,
-                tool_call_id: "tool-exec".to_string(),
+                tool_call_id: "tool-exec".into(),
                 runtime_payload,
             },
         )?;
@@ -843,7 +843,7 @@ fn whole_number_stdin_replay_joins_runtime_sessions_and_preserves_limits() -> an
         assert_eq!(rollout.terminal_operations.len(), 5);
         let mut operation_ids = vec!["terminal_operation:1".to_string()];
         for (tool_call_id, yield_time_ms, max_output_tokens, payloads) in recorded {
-            let tool = &rollout.tool_calls[&tool_call_id];
+            let tool = &rollout.tool_calls[tool_call_id.as_str()];
             let operation_id = tool
                 .terminal_operation_id
                 .as_ref()
@@ -935,7 +935,7 @@ fn whole_number_stdin_replay_preserves_historical_keys_and_raw_evidence() -> any
     assert_eq!(rollout.terminal_sessions.len(), recorded.len());
     assert_eq!(rollout.terminal_operations.len(), recorded.len());
     for (tool_call_id, payloads) in recorded {
-        let tool = &rollout.tool_calls[&tool_call_id];
+        let tool = &rollout.tool_calls[tool_call_id.as_str()];
         let operation_id = tool
             .terminal_operation_id
             .as_ref()
@@ -1076,7 +1076,7 @@ fn append_dispatch_stdin(
     writer.append_with_context(
         trace_context("turn-1"),
         RawTraceEventPayload::ToolCallStarted {
-            tool_call_id: tool_call_id.to_string(),
+            tool_call_id: tool_call_id.into(),
             model_visible_call_id: None,
             code_mode_runtime_tool_id: None,
             requester: crate::raw_event::RawToolCallRequester::Model,
@@ -1089,7 +1089,7 @@ fn append_dispatch_stdin(
     writer.append_with_context(
         trace_context("turn-1"),
         RawTraceEventPayload::ToolCallEnded {
-            tool_call_id: tool_call_id.to_string(),
+            tool_call_id: tool_call_id.into(),
             status,
             result_payload: Some(response_payload.clone()),
         },
