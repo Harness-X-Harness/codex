@@ -94,7 +94,7 @@ impl ImagePolicy {
             MAX_GENERATED_IMAGE_BYTES,
         )
         .map_err(|error| format!("unable to normalize generated image: {error}"))?;
-        Ok(BASE64_STANDARD.encode(image.bytes))
+        Ok(BASE64_STANDARD.encode(image.bytes.as_slice()))
     }
 
     /// Builds the namespace function schema exposed to the model.

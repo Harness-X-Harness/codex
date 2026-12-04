@@ -24,9 +24,10 @@ fn generated_image_normalization_preserves_decoded_pixels_dimensions_and_metadat
                 .to_rgba8(),
             expected
         );
-        let mut decoder = ImageReader::with_format(Cursor::new(&result.bytes), ImageFormat::Png)
-            .into_decoder()
-            .expect("PNG decoder");
+        let mut decoder =
+            ImageReader::with_format(Cursor::new(result.bytes.as_slice()), ImageFormat::Png)
+                .into_decoder()
+                .expect("PNG decoder");
         assert_eq!(
             (
                 decoder.orientation().expect("orientation"),
@@ -40,7 +41,7 @@ fn generated_image_normalization_preserves_decoded_pixels_dimensions_and_metadat
             )
         );
         if format == ImageFormat::Png {
-            assert_eq!(result.bytes.as_ref(), original);
+            assert_eq!(result.bytes.as_slice(), original.as_slice());
         }
     }
 }
@@ -63,9 +64,10 @@ fn generated_image_normalization_preserves_alpha_and_omits_incompatible_icc() {
     let source = image_bytes_with_metadata(&pixels, ImageFormat::Jpeg, TEST_CMYK_ICC_PROFILE);
     let result =
         normalize_to_png(Path::new("image"), source, IMAGE_BUDGET).expect("normalize JPEG");
-    let mut decoder = ImageReader::with_format(Cursor::new(&result.bytes), ImageFormat::Png)
-        .into_decoder()
-        .expect("PNG decoder");
+    let mut decoder =
+        ImageReader::with_format(Cursor::new(result.bytes.as_slice()), ImageFormat::Png)
+            .into_decoder()
+            .expect("PNG decoder");
     assert_eq!(decoder.icc_profile().expect("ICC"), None);
     assert_eq!(
         decoder.exif_metadata().expect("EXIF"),
