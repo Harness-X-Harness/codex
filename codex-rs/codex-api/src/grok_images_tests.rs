@@ -164,6 +164,7 @@ async fn generation_uses_explicit_dialect_and_preserves_telemetry_and_headers() 
                         data: vec![ImageData {
                             b64_json: "fixture".to_string(),
                             generation_id: None,
+                            image_metadata: Default::default(),
                         }],
                         background: None,
                         quality: None,
@@ -367,7 +368,8 @@ async fn stock_generation_and_file_edit_keep_all_options_and_transparency() {
                 created: 42,
                 data: vec![ImageData {
                     b64_json: "fixture".to_string(),
-                    generation_id: Some("generation".to_string())
+                    generation_id: Some("generation".to_string()),
+                    image_metadata: Default::default(),
                 }],
                 background: Some(ImageBackground::Transparent),
                 quality: Some(ImageQuality::High),
@@ -420,15 +422,18 @@ async fn grok_normalizes_only_missing_created_and_preserves_generation_ids() {
                 data: vec![
                     ImageData {
                         b64_json: "first".to_string(),
-                        generation_id: Some("first-id".to_string())
+                        generation_id: Some("first-id".to_string()),
+                        image_metadata: Default::default(),
                     },
                     ImageData {
                         b64_json: "second".to_string(),
-                        generation_id: Some("second-id".to_string())
+                        generation_id: Some("second-id".to_string()),
+                        image_metadata: Default::default(),
                     },
                     ImageData {
                         b64_json: "legacy".to_string(),
-                        generation_id: None
+                        generation_id: None,
+                        image_metadata: Default::default(),
                     },
                 ],
                 background: None,
