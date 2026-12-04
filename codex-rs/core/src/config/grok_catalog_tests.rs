@@ -77,7 +77,7 @@ async fn shipped_profile_resolves_relative_catalog_and_preserves_typed_policy(
     let mut expected: Vec<ModelInfo> = serde_json::from_value(value["models"].clone())?;
     for model in &mut expected {
         model.model_messages = Some(ModelMessages {
-            instructions_template: Some(String::new()),
+            instructions_template: Some("".into()),
             ..Default::default()
         });
     }

@@ -36,7 +36,7 @@ async fn catalog_bounds_survive_actual_planning_with_encryption_and_invalid_fall
                         multi_agent: Some(MultiAgentToolMessages {
                             spawn_agent: Some(ToolMessage {
                                 description: None,
-                                parameters: Some(input.to_string()),
+                                parameters: Some(input.to_string().into()),
                             }),
                             ..Default::default()
                         }),

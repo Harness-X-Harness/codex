@@ -981,7 +981,7 @@ async fn closed_running_queue_rejects_before_consuming_steer_or_hook_input() {
         },
     )]));
     let mut additional_context = original_additional_context.clone();
-    let original_context = session.state.lock().await.additional_context.clone();
+    let original_history = session.clone_history().await;
     let expected_next_order = session.reserve_user_input_order().await + 1;
     let original_workspace_kind = turn_context.turn_metadata_state.workspace_kind();
 
@@ -1011,8 +1011,8 @@ async fn closed_running_queue_rejects_before_consuming_steer_or_hook_input() {
     assert_eq!(input, original_input);
     assert_eq!(additional_context, original_additional_context);
     assert_eq!(
-        session.state.lock().await.additional_context,
-        original_context
+        session.clone_history().await.annotated_items(),
+        original_history.annotated_items()
     );
     assert_eq!(
         session.reserve_user_input_order().await,

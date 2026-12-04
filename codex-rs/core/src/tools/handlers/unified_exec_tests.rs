@@ -491,11 +491,11 @@ async fn exec_command_hook_rewrite_preserves_exact_numeric_arguments() {
     );
     let rewritten = handler
         .with_updated_hook_input(
-            invocation,
+            &invocation,
             serde_json::json!({"command": "printf rewritten"}),
         )
         .expect("command rewrite");
-    let ToolPayload::Function { arguments } = rewritten.payload else {
+    let ToolPayload::Function { arguments } = rewritten else {
         panic!("expected function payload");
     };
     let args: ExecCommandArgs = parse_arguments(&arguments).expect("rewritten arguments");
