@@ -90,6 +90,7 @@ fn terminal(items: &Items, id: &str, status: &str) -> ImageGenerationItem {
             input_images: Vec::new(),
             imagegen_request_id: None,
             generation_id: None,
+            image_metadata: Default::default(),
         }
     );
     assert_eq!(
@@ -114,6 +115,7 @@ fn terminal(items: &Items, id: &str, status: &str) -> ImageGenerationItem {
             saved_path: completed_image.saved_path.clone(),
             input_images: completed_image.input_images.clone(),
             generation_id: completed_image.generation_id.clone(),
+            image_metadata: completed_image.image_metadata.clone(),
         })])
     );
     completed_image.clone()
@@ -150,7 +152,7 @@ fn assert_outputs(
         ("image/png", 2, 1)
     );
     assert_eq!(decoded.bytes.as_slice(), encoded.as_slice());
-    let code_result = output.code_mode_result(&call.payload);
+    let code_result = output.code_mode_result(&call.payload).into_json();
     let image_url = format!("data:image/png;base64,{}", inline_result(item));
     let hint = code_result["output_hint"]
         .as_str()

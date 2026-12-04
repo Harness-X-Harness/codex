@@ -4,10 +4,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 
 use codex_attachment_store::InlineAttachmentStore;
-use codex_core::config::Config;
-use codex_core::config::ConfigBuilder;
-use codex_core::config::ConfigOverrides;
-use codex_core::config::LoaderOverrides;
+use codex_config::types::ImageGenerationSettings;
 use codex_extension_api::ConversationHistory;
 use codex_extension_api::ExtensionData;
 use codex_extension_api::ExtensionRegistry;
@@ -22,6 +19,8 @@ use codex_extension_api::ToolName;
 use codex_extension_api::ToolPayload;
 use codex_extension_api::TurnItemEmissionFuture;
 use codex_extension_api::TurnItemEmitter;
+use codex_http_client::HttpClientFactory;
+use codex_http_client::OutboundProxyPolicy;
 use codex_login::AuthManager;
 use codex_login::CodexAuth;
 use codex_model_provider_info::ModelProviderInfo;
@@ -29,6 +28,7 @@ use codex_model_provider_info::WireApi;
 use codex_protocol::models::ResponseItem;
 use codex_protocol::protocol::SessionSource;
 use codex_protocol::protocol::TruncationPolicy;
+use codex_utils_absolute_path::AbsolutePathBuf;
 use pretty_assertions::assert_eq;
 use serde_json::Value;
 use serde_json::json;
@@ -116,9 +116,28 @@ pub(super) fn provider(url: &str, name: &str, wire_api: WireApi) -> ModelProvide
     }
 }
 
+// Exercise the extension's public host boundary without depending on Core.
+#[derive(Clone)]
+pub(super) struct FixtureConfig {
+    pub codex_home: AbsolutePathBuf,
+    pub model_provider: ModelProviderInfo,
+}
+
+impl From<&FixtureConfig> for ImageGenerationSettings {
+    fn from(config: &FixtureConfig) -> Self {
+        Self {
+            provider: config.model_provider.clone(),
+            http_client_factory: HttpClientFactory::new(OutboundProxyPolicy::ReqwestDefault)
+                .with_sensitive_header_protection(),
+            gif_enabled: false,
+            deferred: false,
+        }
+    }
+}
+
 pub(super) struct Harness {
-    pub config: Config,
-    pub registry: ExtensionRegistry<Config>,
+    pub config: FixtureConfig,
+    pub registry: ExtensionRegistry<FixtureConfig>,
     pub session: ExtensionData,
     pub thread: ExtensionData,
     _directory: TempDir,
@@ -127,27 +146,16 @@ pub(super) struct Harness {
 impl Harness {
     pub async fn new(provider: ModelProviderInfo) -> Self {
         let directory = tempfile::tempdir().expect("fixture directory");
-        let mut config = ConfigBuilder::default()
-            .loader_overrides(LoaderOverrides {
-                ignore_user_config: true,
-                ignore_project_config: true,
-                ..LoaderOverrides::without_managed_config_for_tests()
-            })
-            .codex_home(directory.path().to_path_buf())
-            .harness_overrides(ConfigOverrides {
-                cwd: Some(directory.path().to_path_buf()),
-                ..ConfigOverrides::default()
-            })
-            .build()
-            .await
-            .expect("isolated extension config");
-        config.model_provider = provider;
-        config.application_network_policy = Default::default();
+        let config = FixtureConfig {
+            codex_home: AbsolutePathBuf::from_absolute_path(directory.path())
+                .expect("absolute fixture directory"),
+            model_provider: provider,
+        };
         let mut builder = ExtensionRegistryBuilder::new();
         crate::install(
             &mut builder,
             AuthManager::from_auth_for_testing(CodexAuth::from_api_key("fixture-auth")),
-            |config| Some(config.codex_home.join("artifacts")),
+            |config: &FixtureConfig| Some(config.codex_home.join("artifacts")),
         );
         let harness = Self {
             config,
@@ -194,7 +202,7 @@ impl Harness {
         tools.pop().expect("image tool")
     }
 
-    pub fn refresh(&mut self, config: Config) {
+    pub fn refresh(&mut self, config: FixtureConfig) {
         for contributor in self.registry.config_contributors() {
             contributor.on_config_changed(&self.session, &self.thread, &self.config, &config);
         }
