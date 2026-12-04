@@ -195,16 +195,12 @@ struct MixedToolGate {
 }
 
 impl ToolContributor for MixedToolGate {
-    fn tools(
-        &self,
-        _: &ExtensionData,
-        _: &ExtensionData,
-    ) -> Vec<Arc<dyn for<'call> ToolExecutor<ExtensionToolCall<'call>>>> {
+    fn tools(&self, _: &ExtensionData, _: &ExtensionData) -> Vec<Arc<dyn ToolExecutor>> {
         vec![Arc::new(self.clone())]
     }
 }
 
-impl<'call> ToolExecutor<ExtensionToolCall<'call>> for MixedToolGate {
+impl ToolExecutor for MixedToolGate {
     fn tool_name(&self) -> ToolName {
         ToolName::plain("mixed_overlap_gate")
     }
@@ -224,10 +220,7 @@ impl<'call> ToolExecutor<ExtensionToolCall<'call>> for MixedToolGate {
         true
     }
 
-    fn handle<'a>(&'a self, call: ExtensionToolCall<'call>) -> ToolExecutorFuture<'a>
-    where
-        'call: 'a,
-    {
+    fn handle<'a>(&'a self, call: ExtensionToolCall<'a>) -> ToolExecutorFuture<'a> {
         Box::pin(async move {
             wait_for_mixed_shell(&self.directory, Duration::from_secs(5))
                 .await

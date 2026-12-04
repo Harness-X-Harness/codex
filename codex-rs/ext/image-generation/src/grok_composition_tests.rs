@@ -149,7 +149,7 @@ fn assert_outputs(
         (decoded.mime.as_str(), decoded.width, decoded.height),
         ("image/png", 2, 1)
     );
-    assert_eq!(decoded.bytes.as_ref(), encoded);
+    assert_eq!(decoded.bytes.as_slice(), encoded.as_slice());
     let code_result = output.code_mode_result(&call.payload);
     let image_url = format!("data:image/png;base64,{}", inline_result(item));
     let hint = code_result["output_hint"]

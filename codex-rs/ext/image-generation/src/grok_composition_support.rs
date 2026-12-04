@@ -180,7 +180,7 @@ impl Harness {
         harness
     }
 
-    pub fn tools(&self) -> Vec<Arc<dyn for<'call> ToolExecutor<ToolCall<'call>>>> {
+    pub fn tools(&self) -> Vec<Arc<dyn ToolExecutor>> {
         self.registry
             .tool_contributors()
             .iter()
@@ -188,7 +188,7 @@ impl Harness {
             .collect()
     }
 
-    pub fn tool(&self) -> Arc<dyn for<'call> ToolExecutor<ToolCall<'call>>> {
+    pub fn tool(&self) -> Arc<dyn ToolExecutor> {
         let mut tools = self.tools();
         assert_eq!(tools.len(), 1);
         tools.pop().expect("image tool")
