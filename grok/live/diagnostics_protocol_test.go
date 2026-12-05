@@ -11,9 +11,10 @@ import (
 )
 
 func TestDiagnosticProjectionsSkipWorkWithoutSink(t *testing.T) {
+	result := protocolv2.JSONString(strings.Repeat("AAAA", 4096))
 	turn := productTurn{ID: "turn", Status: "completed", Items: []protocolv2.ThreadItem{
 		protocolv2.NewThreadItemImageGeneration(protocolv2.ThreadItemImageGeneration{
-			ID: "image", Status: "completed", Result: strings.Repeat("AAAA", 4096),
+			ID: "image", Status: "completed", Result: &result,
 		}),
 	}}
 	stream := childStream{}
@@ -33,11 +34,12 @@ func TestDiagnosticProjectionsSkipWorkWithoutSink(t *testing.T) {
 }
 
 func TestDiagnosticProjectionRetainsRejectedImageAttempt(t *testing.T) {
+	result := protocolv2.JSONString("not-a-png")
 	dir := t.TempDir()
 	d := NewDiagnostics(dir, "secret-canary")
 	turn := productTurn{ID: "turn", Status: "failed", Error: json.RawMessage(`{"message":"public task failure secret-canary","codexErrorInfo":"badRequest"}`), Items: []protocolv2.ThreadItem{
 		protocolv2.NewThreadItemImageGeneration(protocolv2.ThreadItemImageGeneration{
-			ID: "image", Status: "failed", Result: "not-a-png",
+			ID: "image", Status: "failed", Result: &result,
 		}),
 	}}
 	recordProductDiagnosticTurn(d, "inline_snapshot", "thread", turn)

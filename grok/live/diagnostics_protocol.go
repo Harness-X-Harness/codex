@@ -138,8 +138,8 @@ func recordImageTurn(diagnostics *Diagnostics, phase string, turn productTurn) {
 		}
 		fields := map[string]any{"phase": phase, "item": index, "status": image.Status,
 			"failed": image.Failure != nil && image.Failure.Value != nil}
-		if image.Result != "" {
-			data, err := imagePayload(image.Result)
+		if payload := inlineImageResult(image.Result); payload != "" {
+			data, err := imagePayload(payload)
 			if err != nil {
 				fields["capture"] = "invalid_png"
 			} else {

@@ -6,8 +6,8 @@ github.com/google/jsonschema-go v0.4.3 h1:/DBOLZTfDow7pe2GmaJNhltueGTtDKICi8V8p+
 github.com/google/jsonschema-go v0.4.3/go.mod h1:r5quNTdLOYEz95Ru18zA0ydNbBuYoo9tgaYcxEYhJVE=
 github.com/pelletier/go-toml/v2 v2.4.3 h1:GTRvJQutkOSftxIFD5xw9aepkYNuPWmVJpffdDPYVpY=
 github.com/pelletier/go-toml/v2 v2.4.3/go.mod h1:2gIqNv+qfxSVS7cM2xJQKtLSTLUE9V8t9Stt+h56mCY=
-github.com/ronhuafeng/llm-go v0.2.1-0.20261014071218-8ade447507bc h1:voFmICS8IOTPi1gAUKsezo/jwUf9KX7mg2dFAO0lWKU=
-github.com/ronhuafeng/llm-go v0.2.1-0.20261014071218-8ade447507bc/go.mod h1:jigCHxC6Zjvu/gjQttq8ySVWLGz+asKiQlmGVPbliS8=
+github.com/ronhuafeng/llm-go v0.2.1-0.20261204111544-f40ea20c5e01 h1:uaMGatBZRL78CKLjIN8ioUwqlbDP2jtoHFf9nPnLnZI=
+github.com/ronhuafeng/llm-go v0.2.1-0.20261204111544-f40ea20c5e01/go.mod h1:/OjGreVzXN8e7v2b81C1w305mI8eQlE/buDSP9mlxIU=
 github.com/santhosh-tekuri/jsonschema/v6 v6.0.3 h1:1EYB5IzjZawrrnELUi78f9fPu57HuXjmddZPjrls/28=
 github.com/santhosh-tekuri/jsonschema/v6 v6.0.3/go.mod h1:JXeL+ps8p7/KNMjDQk3TCwPpBy0wYklyWTfbkIzdIFU=
 golang.org/x/text v0.14.0 h1:ScX5w1eTa3QqT8oi6+ziP7dTV1S2+ALU0bI+0zXKWiQ=

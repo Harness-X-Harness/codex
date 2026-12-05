@@ -27,6 +27,16 @@ func ImageGenerationEdit(ctx context.Context, options Options) (ImageEvidence, e
 
 type observedImage struct{ payload, path, digest string }
 
+// Stock exposes inline pixels as a JSON string or a separate attachment ID.
+// Only the inline string is evidence for the pixels this observer checks.
+func inlineImageResult(result *protocolv2.JSONValue) string {
+	if result == nil {
+		return ""
+	}
+	payload, _ := result.AsString()
+	return payload
+}
+
 // The last completed public image is the user-visible result of this turn.
 // Intermediate errors, tool choices and prepared history representations are
 // not the outcome. No raw protocol extension is needed to credit that result.
@@ -40,7 +50,7 @@ func completedImage(turn productTurn, root string) (observedImage, error) {
 		if image.Failure != nil && image.Failure.Value != nil {
 			continue
 		}
-		result = observedImage{payload: image.Result, path: sdkString(image.SavedPath)}
+		result = observedImage{payload: inlineImageResult(image.Result), path: sdkString(image.SavedPath)}
 	}
 	if result.payload == "" {
 		return result, failedObservation("image_result_missing", "live: completed image result unavailable")
