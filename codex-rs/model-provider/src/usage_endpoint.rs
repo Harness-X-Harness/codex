@@ -46,6 +46,7 @@ pub async fn read_provider_usage(
         let resolved = resolve_request_auth(
             info.clone(),
             primary,
+            /*runtime_config*/ None,
             /*runtime*/ None,
             /*scope*/ None,
             Some(url.clone()),
