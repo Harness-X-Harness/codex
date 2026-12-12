@@ -373,13 +373,17 @@ async fn exec_command_rejects_login_when_selected_environment_disallows_it() {
     );
 }
 
-#[test_case("10000", "apply_patch verification failed"; "integer")]
-#[test_case("300.0", "apply_patch verification failed"; "whole_decimal")]
-#[test_case("3e2", "apply_patch verification failed"; "whole_exponent")]
-#[test_case("1.0000000000000001", "whole number"; "fraction_rejected")]
+#[test_case("10000", "apply_patch verification failed", false; "integer")]
+#[test_case("300.0", "apply_patch verification failed", false; "whole_decimal")]
+#[test_case("3e2", "apply_patch verification failed", false; "whole_exponent")]
+#[test_case("1.0000000000000001", "whole number", true; "fraction_rejected")]
 #[tokio::test]
 #[cfg(not(windows))]
-async fn exec_command_reuses_foreign_windows_grant(yield_time_ms: &str, expected_error: &str) {
+async fn exec_command_reuses_foreign_windows_grant(
+    yield_time_ms: &str,
+    expected_error: &str,
+    reject_during_parse: bool,
+) {
     use crate::environment_selection::EnvironmentAttachment;
     use crate::session::tests::make_session_and_context_with_auth_and_config_and_rx;
     use codex_features::Feature;
@@ -461,8 +465,14 @@ async fn exec_command_reuses_foreign_windows_grant(yield_time_ms: &str, expected
         })
         .await;
 
-    let Err(FunctionCallError::FailedBeforeExecution(message)) = response else {
-        panic!("raw patch should stop before remote execution");
+    let message = match (reject_during_parse, response) {
+        (true, Err(FunctionCallError::RespondToModel(message))) => {
+            assert!(message.starts_with("failed to parse function arguments:"));
+            message
+        }
+        (false, Err(FunctionCallError::FailedBeforeExecution(message))) => message,
+        (_, Err(error)) => panic!("unexpected rejection stage: {error:?}"),
+        (_, Ok(_)) => panic!("raw patch should stop before remote execution"),
     };
     assert!(
         message.contains(expected_error),
