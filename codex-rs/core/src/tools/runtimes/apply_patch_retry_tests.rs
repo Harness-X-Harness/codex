@@ -63,7 +63,7 @@ async fn structured_edit_native_read_denial_retry_keeps_original_snapshot() {
     let step_context = StepContext::for_test(Arc::clone(&turn));
     let turn_environment = step_context
         .environments
-        .primary()
+        .resolve_env(/*target*/ None)
         .expect("Local environment")
         .clone();
     assert!(!turn_environment.environment().is_remote());

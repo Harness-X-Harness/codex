@@ -213,6 +213,7 @@ async fn realtime_sampling_pairs_history_with_confirmed_input() {
             .for_prompt(
                 &turn.model_info().input_modalities,
                 session.services.image_store.as_ref(),
+                turn.provider.api_dialect(),
             )
             .await;
         assert_eq!(legacy_notify_input_messages(&prompt), expected_text);

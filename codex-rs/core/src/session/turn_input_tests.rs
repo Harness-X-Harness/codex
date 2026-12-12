@@ -969,6 +969,7 @@ async fn closed_running_queue_rejects_before_consuming_steer_or_hook_input() {
     assert_eq!(
         session
             .steer_input(
+                &tracing::Span::none(),
                 &mut input,
                 /*sender_messages*/ None,
                 &mut additional_context,

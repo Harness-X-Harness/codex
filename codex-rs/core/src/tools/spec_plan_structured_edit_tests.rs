@@ -45,7 +45,7 @@ async fn structured_edit_registration_follows_capability_and_environment() {
 #[tokio::test]
 async fn structured_edit_multiple_environments_and_code_mode_use_actual_registry() {
     let multiple = probe(|turn| {
-        duplicate_primary_environment(turn);
+        duplicate_default_environment(turn);
         update_turn_settings_for_test(turn, |settings| {
             Arc::make_mut(&mut settings.model_info).structured_edit_tool_type =
                 Some(StructuredEditToolType::ExactMatch);
