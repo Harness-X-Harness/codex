@@ -319,7 +319,7 @@ pub(super) fn assert_remote_cas(fixture: &RemoteFixture, target: &PathUri) {
 #[test_case("local", "relative"; "local_relative")]
 #[test_case("remote", "relative"; "remote_relative")]
 #[test_case("remote", "absolute"; "remote_absolute")]
-#[test_case("remote", "primary"; "remote_primary_without_argument")]
+#[test_case("remote", "missing_target"; "multi_environment_requires_explicit_target")]
 #[test_case("local", "restricted"; "local_actual_restricted_helper")]
 #[test_case("remote", "restricted"; "remote_actual_restricted_helper")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -330,7 +330,8 @@ async fn structured_edit_routes_exact_bytes_to_selected_environment(
     let mut fixture = RemoteFixture::start().await?;
     let local_helper = fixture::ObservedLocalHelper::new()?;
     let server = responses::start_mock_server().await;
-    let test = structured_edit_builder()
+    let (builder, outcomes) = ToolOutcomes::observe(structured_edit_builder());
+    let test = builder
         .with_exec_server_url(fixture.url())
         .with_local_runtime_paths(local_helper.runtime_paths()?)
         .build_with_remote_and_local_env(&server)
@@ -359,7 +360,7 @@ async fn structured_edit_routes_exact_bytes_to_selected_environment(
     fixture.assert_ready();
     let helper_calls_before_edit = local_helper.invocation_count()?;
     let mut args = json!({"file_path": if path_mode == "absolute" { target.to_str().context("UTF-8 fixture path")? } else { "same.txt" }, "old_string": environment.to_uppercase(), "new_string": "changed"});
-    if path_mode != "primary" {
+    if path_mode != "missing_target" {
         args["environment_id"] = json!(environment);
     }
     let response = mount_edit(
@@ -367,13 +368,10 @@ async fn structured_edit_routes_exact_bytes_to_selected_environment(
         responses::ev_function_call("edit", "structured_edit", &args.to_string()),
     )
     .await;
-    let mut selections = vec![
+    let selections = vec![
         environment_request(LOCAL_ENVIRONMENT_ID, test.cwd_path())?,
         environment_request(REMOTE_ENVIRONMENT_ID, remote_root.path())?,
     ];
-    if path_mode == "primary" {
-        selections.reverse();
-    }
     let profile = if path_mode == "restricted" {
         restricted_to(target.parent().context("target root")?)?
     } else {
@@ -381,8 +379,28 @@ async fn structured_edit_routes_exact_bytes_to_selected_environment(
     };
     start_turn(&test, selections, AskForApproval::Never, profile).await?;
     let events = finish_turn(&test).await;
-    assert_committed(&events, target, environment);
     let requests = response.requests();
+    if path_mode == "missing_target" {
+        assert_no_commit(&events);
+        outcomes.assert_edit_failed(&events, "edit");
+        let output = assert_function_result(output_request(&requests, "edit"), "edit", false);
+        assert!(
+            output.contains("environment_id is required when multiple environments are selected"),
+            "{output}"
+        );
+        assert_eq!(std::fs::read(&local_path)?, b"LOCAL\r\nkeep".as_slice());
+        assert_eq!(std::fs::read(&remote_path)?, b"REMOTE\r\nkeep".as_slice());
+        assert_eq!(local_helper.invocation_count()?, helper_calls_before_edit);
+        assert!(
+            !fixture
+                .records()
+                .iter()
+                .any(|rpc| rpc.method.contains("writeFile"))
+        );
+        test.codex.shutdown_and_wait().await?;
+        return fixture.stop().await;
+    }
+    assert_committed(&events, target, environment);
     let (_, success) = output_request(&requests, "edit")
         .function_call_output_content_and_success("edit")
         .context("paired edit output")?;
@@ -522,8 +540,8 @@ async fn structured_edit_unavailable_remote_never_falls_back_to_usable_local() -
         Some(EnvironmentObservedStatus::Disconnected { .. })
     ));
     establish_diff_root(&test, LOCAL_ENVIRONMENT_ID, test.cwd_path()).await?;
-    // A separate default-routed Local edit must remain usable after Remote fails.
-    let local_response = mount_edit(&server, responses::ev_function_call("local", "structured_edit", &json!({"file_path":"same.txt","old_string":"before","new_string":"local remains usable"}).to_string())).await;
+    // A separate explicit Local edit must remain usable after Remote fails.
+    let local_response = mount_edit(&server, responses::ev_function_call("local", "structured_edit", &json!({"file_path":"same.txt","old_string":"before","new_string":"local remains usable","environment_id":LOCAL_ENVIRONMENT_ID}).to_string())).await;
     start_turn(
         &test,
         selections,

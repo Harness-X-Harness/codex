@@ -40,7 +40,7 @@ pub fn create_structured_edit_tool(include_environment_id: bool) -> ToolSpec {
         properties.insert(
             "environment_id".to_string(),
             JsonSchema::string(Some(
-                "Environment id from <environment_context>. Omit to use the primary environment."
+                "Environment id from <environment_context>. Required when multiple environments are selected; omit only when exactly one is selected."
                     .to_string(),
             )),
         );
