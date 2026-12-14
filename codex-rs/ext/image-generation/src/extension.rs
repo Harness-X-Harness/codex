@@ -60,13 +60,6 @@ impl<C> ToolContributor for ImageGenerationExtension<C> {
             return Vec::new();
         };
         let settings = &config.settings;
-        let provider = &settings.provider;
-        if !provider.is_openai()
-            && !provider.requires_openai_auth
-            && !provider.uses_openai_actor_authorization()
-        {
-            return Vec::new();
-        }
         let auth = thread_store
             .get::<codex_model_provider::ProviderAuthContext>()
             .unwrap_or_else(|| {
@@ -76,6 +69,15 @@ impl<C> ToolContributor for ImageGenerationExtension<C> {
                 })
             });
 
+        let provider = &settings.provider;
+        let model_provider = auth.model_provider(provider.clone());
+        if model_provider.api_dialect() != codex_api::ApiDialect::Grok
+            && !provider.is_openai()
+            && !provider.requires_openai_auth
+            && !provider.uses_openai_actor_authorization()
+        {
+            return Vec::new();
+        }
         let exposure = if settings.deferred {
             ToolExposure::Deferred
         } else {
@@ -83,7 +85,7 @@ impl<C> ToolContributor for ImageGenerationExtension<C> {
         };
         vec![Arc::new(ImageGenerationTool::new(
             CodexImagesBackend::new(
-                auth.model_provider(provider.clone()),
+                model_provider,
                 settings.http_client_factory.clone(),
                 thread_store
                     .get::<ThreadOriginator>()

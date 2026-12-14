@@ -32,7 +32,6 @@ use crate::codex_thread::BackgroundTerminalInfo;
 use crate::config::Config;
 use crate::context::ContextualUserFragment;
 use crate::hook_runtime::run_turn_interrupt_hooks;
-use crate::session::InputQueueEntry;
 use crate::session::SamplingInterrupt;
 use crate::session::TurnInput;
 use crate::session::session::Session;
@@ -1327,40 +1326,29 @@ impl Session {
             // Injection acknowledges queueing. Preserve accepted agent mail before
             // teardown discards pending input and the host observes TurnAborted.
             let model_info = task.turn_context.capture_current_model_info();
-            let mut remaining_input = Vec::new();
-            for input in self
+            for entry in self
                 .input_queue
-                .take_pending_input_for_turn_state(turn_state)
+                .close_and_take_interrupted_agent_messages(turn_state)
                 .await
             {
-                match input {
-                    InputQueueEntry {
-                        input: TurnInput::ResponseItem(item),
-                        additional_context,
-                    } if matches!(item.item, ResponseItem::AgentMessage { .. }) => {
-                        if let Some(context) = additional_context {
-                            record_delivered_additional_context(
-                                self,
-                                &task.turn_context,
-                                &model_info,
-                                &context,
-                            )
-                            .await;
-                        }
-                        self.record_annotated_conversation_items(
+                if let TurnInput::ResponseItem(item) = entry.input {
+                    if let Some(context) = entry.additional_context {
+                        record_delivered_additional_context(
+                            self,
                             &task.turn_context,
                             &model_info,
-                            vec![item],
+                            &context,
                         )
                         .await;
                     }
-                    input => remaining_input.push(input),
+                    self.record_annotated_conversation_items(
+                        &task.turn_context,
+                        &model_info,
+                        vec![item],
+                    )
+                    .await;
                 }
             }
-            // Existing cleanup requeues native terminal results from this input.
-            self.input_queue
-                .extend_pending_input_for_turn_state(turn_state, remaining_input)
-                .await;
             if record_interrupted_turn_marker {
                 self.record_interrupted_turn_history(
                     &task.turn_context,
