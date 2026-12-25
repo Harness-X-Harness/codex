@@ -12,6 +12,9 @@ const MAX_IMAGE_METADATA_BYTES: usize = 1024 * 1024;
 // Leave room for the enclosing CCA and app-server event and history messages.
 const MAX_IMAGE_METADATA_DEPTH: usize = 24;
 
+pub const GROK_IMAGE_MODEL: &str = "grok-imagine-image-2.0";
+pub const GROK_MAX_EDIT_IMAGES: usize = 3;
+
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct ImageGenerationRequest {
     pub prompt: String,

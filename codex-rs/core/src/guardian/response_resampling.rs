@@ -84,6 +84,7 @@ impl ResponseResampling {
             | ResponseEvent::ReasoningSummaryPartAdded { .. } => return None,
             ResponseEvent::Created { .. }
             | ResponseEvent::Completed { .. }
+            | ResponseEvent::SearchActivity { .. }
             | ResponseEvent::SafetyBuffering(_)
             | ResponseEvent::ServerModel(_)
             | ResponseEvent::ModelVerifications(_)

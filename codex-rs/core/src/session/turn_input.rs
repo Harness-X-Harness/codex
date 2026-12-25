@@ -1188,6 +1188,17 @@ impl Session {
         {
             return Err(NotSubmittedReason::ActiveTurnOutputSchemaMismatch);
         }
+        // Completion detaches the task under the active-turn lock before closing
+        // its queue. Reject defensively before consuming input or changing context.
+        if active_turn
+            .turn_state
+            .lock()
+            .await
+            .pending_input
+            .is_closed()
+        {
+            return Err(NotSubmittedReason::NoActiveTurn);
+        }
         active_task
             .turn_context
             .turn_metadata_state
@@ -1226,13 +1237,15 @@ impl Session {
             // Keep the steer and its delivery hold in the same batch, even if
             // verification opens after the message arrives.
             let mut state = active_turn.turn_state.lock().await;
-            self.input_queue.enqueue_and_notify(
+            let activity = super::input_queue::push_turn_input_if_open(
                 &mut state,
                 vec![InputQueueEntry {
                     input,
                     additional_context: additional_context.take().map(SubmittedAdditionalContext),
                 }],
-            );
+                std::convert::identity,
+            )
+            .expect("active-turn lock keeps the running task input queue open");
             if user_steer {
                 state.pending_input.queued_steer = Some(
                     self.services
@@ -1240,6 +1253,7 @@ impl Session {
                         .on_user_steer(&active_task.turn_context.retained_prompts),
                 );
             }
+            self.input_queue.signal_activity(activity);
         }
         if let Some(link) = active_task.span_link.clone() {
             link.add_to(dispatch_span);

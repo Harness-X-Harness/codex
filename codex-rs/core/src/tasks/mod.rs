@@ -32,7 +32,6 @@ use crate::codex_thread::BackgroundTerminalInfo;
 use crate::config::Config;
 use crate::context::ContextualUserFragment;
 use crate::hook_runtime::run_turn_interrupt_hooks;
-use crate::session::InputQueueEntry;
 use crate::session::SamplingInterrupt;
 use crate::session::TurnInput;
 use crate::session::session::Session;
@@ -1162,36 +1161,25 @@ impl Session {
     /// before interruption or suspension discards the remaining input.
     pub(crate) async fn record_pending_agent_mail(&self, context: &TurnContext, turn: &ActiveTurn) {
         let model_info = context.capture_current_model_info();
-        let mut remaining_input = Vec::new();
         for entry in self
             .input_queue
-            .take_pending_input_for_turn_state(&turn.turn_state)
+            .close_and_take_interrupted_agent_messages(&turn.turn_state)
             .await
         {
-            match entry {
-                InputQueueEntry {
-                    input: TurnInput::ResponseItem(item),
-                    additional_context,
-                } if matches!(item.item, ResponseItem::AgentMessage { .. }) => {
-                    if let Some(additional_context) = additional_context {
-                        record_delivered_additional_context(
-                            self,
-                            context,
-                            &model_info,
-                            &additional_context,
-                        )
-                        .await;
-                    }
-                    self.record_annotated_conversation_items(context, &model_info, vec![item])
-                        .await;
+            if let TurnInput::ResponseItem(item) = entry.input {
+                if let Some(additional_context) = entry.additional_context {
+                    record_delivered_additional_context(
+                        self,
+                        context,
+                        &model_info,
+                        &additional_context,
+                    )
+                    .await;
                 }
-                entry => remaining_input.push(entry),
+                self.record_annotated_conversation_items(context, &model_info, vec![item])
+                    .await;
             }
         }
-        // Existing cleanup requeues native terminal results from this input.
-        self.input_queue
-            .extend_pending_input_for_turn_state(&turn.turn_state, remaining_input)
-            .await;
     }
 
     async fn handle_task_abort(

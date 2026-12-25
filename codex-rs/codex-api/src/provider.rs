@@ -2,6 +2,16 @@ pub use codex_client::Provider;
 pub use codex_client::RetryConfig;
 use codex_client::is_azure_provider_name;
 
+/// API request and response semantics, independent of destination and name.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ApiDialect {
+    /// Preserve the stock OpenAI/ChatGPT API contracts.
+    #[default]
+    OpenAi,
+    /// Apply the explicit Grok Responses and Images contracts.
+    Grok,
+}
+
 pub fn is_azure_responses_provider(name: &str, base_url: Option<&str>) -> bool {
     is_azure_provider_name(name) || base_url.is_some_and(matches_azure_responses_base_url)
 }

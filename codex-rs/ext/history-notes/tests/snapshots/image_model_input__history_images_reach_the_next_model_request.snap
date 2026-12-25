@@ -21,12 +21,12 @@ Settings:
     - custom/apply_patch: The `apply_patch` tool can be used to edit files. This is a FREEFORM tool, so do not wrap the pat...; hash=dea9f12b0111a4ba
     - function/view_image: View a local image file from the filesystem when visual inspection is needed. Use this for images...; args=[path]; hash=1908de9c0be7118a
     - function/list_agent_models: List currently available spawn_agent models, descriptions, supported reasoning efforts, defaults,...; args=[]; hash=dbf997f288246fa8
-    - namespace/history; hash=b0ef1cc50623cf9e
+    - namespace/history; hash=3aa13fc71d7cd1f6
       - function/list_items
       - function/list_windows
       - function/read_item
       - function/search_contents
-    - namespace/notes:    ; hash=ec9771eddc0036e1
+    - namespace/notes:    ; hash=a7aa5d9cb65c07be
       - function/append_to_file
       - function/list_files_by_prefix
       - function/read_file

@@ -78,8 +78,9 @@ pub(super) async fn load_from_rollout_path(
             .resolve_rollout_lineage(thread_id, Some(path.to_path_buf()))
             .await?;
         let mut items = lineage
-            .read_with_fallback(store, |lineage| {
-                scan_model_context_from_lineage(store.config.codex_home.as_path(), lineage)
+            .read_with_fallback(store, |lineage| async move {
+                super::thread_history::validate_supported_lineage(store, &lineage).await?;
+                scan_model_context_from_lineage(store.config.codex_home.as_path(), lineage).await
             })
             .await?;
         items.insert(0, RolloutItem::SessionMeta(Box::new(session_meta)));
@@ -131,16 +132,20 @@ pub(super) async fn load_latest_fork_settings(
 
 /// Recover the allocation cursor from stored IDs without restoring the prepared images again.
 pub(super) async fn next_fork_item_ordinal(
+    store: &LocalThreadStore,
     lineage: RolloutLineage,
     base: HistoryPosition,
 ) -> ThreadStoreResult<u64> {
-    let (items, _) = scan_stored_context(lineage.truncate_at(base).await?).await?;
+    let lineage = lineage.truncate_at(base).await?;
+    super::thread_history::validate_supported_lineage(store, &lineage).await?;
+    let (items, _) = scan_stored_context(lineage).await?;
     Ok(codex_rollout::next_model_id_ordinals(&items).0)
 }
 
 /// Loads startup context from a fork's frozen inherited prefix.
 /// Each inherited image is read under the ownership of its source rollout.
 pub(super) async fn load_for_fork(
+    store: &LocalThreadStore,
     codex_home: &Path,
     lineage: RolloutLineage,
     history_base: Option<HistoryPosition>,
@@ -150,16 +155,56 @@ pub(super) async fn load_for_fork(
     if session_meta.meta.multi_agent_version.is_none() {
         // Recover only the runtime version before applying the fork cutoff. Stop at the
         // newest version-bearing context instead of retaining the source's full replay.
-        let (version, _) = scan_lineage(lineage.clone(), /*state*/ None, |version, item| {
-            *version = codex_rollout::resume_multi_agent_version(&item);
-            version.is_some()
+        let source_lineage = lineage.clone();
+        let (stop, keep_running) = tokio::sync::oneshot::channel::<()>();
+        session_meta.meta.multi_agent_version = tokio::task::spawn_blocking(move || {
+            for segment in source_lineage.segments().iter().rev() {
+                let file = source_lineage
+                    .reads
+                    .open(&segment.rollout_path, || stop.is_closed())?;
+                let mut scanner = match segment.end.map(|end| end.end_byte_offset) {
+                    Some(end_byte_offset) => ReverseJsonlScanner::new_at(file, end_byte_offset)?,
+                    None => ReverseJsonlScanner::new(file)?,
+                };
+                while let Some(outcome) = scanner.scan_next::<serde_json::Value>()? {
+                    let ScanOutcome::Parsed(value) = outcome else {
+                        continue;
+                    };
+                    // This scan recovers runtime metadata outside the requested fork cutoff;
+                    // item support is checked only for the actual inherited history below.
+                    if !matches!(
+                        value["type"].as_str(),
+                        Some("session_meta" | "turn_context" | "compacted")
+                    ) {
+                        continue;
+                    }
+                    let Ok(line) = codex_rollout::decode_rollout_line(value) else {
+                        continue;
+                    };
+                    if let Some(version) = codex_rollout::resume_multi_agent_version(&line.item) {
+                        return Ok(Some(version));
+                    }
+                    // Ancestor metadata does not describe the immediate source's runtime.
+                    if matches!(line.item, RolloutItem::SessionMeta(_)) {
+                        break;
+                    }
+                }
+            }
+            Ok::<_, io::Error>(None)
         })
-        .await?;
-        session_meta.meta.multi_agent_version = version;
+        .await
+        .map_err(|err| ThreadStoreError::Internal {
+            message: format!("failed to join fork runtime version scan: {err}"),
+        })?
+        .map_err(|err| ThreadStoreError::Internal {
+            message: format!("failed to read fork runtime version: {err}"),
+        })?;
+        drop(keep_running);
     }
     let mut items = match history_base {
         Some(history_base) => {
             let lineage = lineage.truncate_at(history_base).await?;
+            super::thread_history::validate_supported_lineage(store, &lineage).await?;
             scan_model_context_from_lineage(codex_home, lineage).await?
         }
         None => Vec::new(),

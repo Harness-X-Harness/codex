@@ -119,7 +119,7 @@ rmcp = { workspace = true, default-features = false, features = [
 ] }
 schemars = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
-serde_json = { workspace = true }
+serde_json = { workspace = true, features = ["raw_value"] }
 os_info = { workspace = true }
 sys-locale = { workspace = true }
 sha1 = { workspace = true }

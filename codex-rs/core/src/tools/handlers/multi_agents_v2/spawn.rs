@@ -11,6 +11,9 @@ use crate::tools::handlers::multi_agents_v2::message_tool::message_content;
 use crate::turn_timing::now_unix_timestamp_ms;
 use codex_protocol::ThreadId;
 use codex_tools::ToolSpec;
+use serde::Deserializer;
+use serde::de::Error;
+use serde_json::value::RawValue;
 use std::num::NonZeroUsize;
 
 #[derive(Default)]
@@ -217,6 +220,7 @@ struct SpawnAgentArgs {
     service_tier: Option<String>,
     #[serde(default, deserialize_with = "deserialize_environment_ids")]
     environment_ids: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "deserialize_fork_turns")]
     fork_turns: Option<String>,
     fork_context: Option<bool>,
 }
@@ -226,6 +230,25 @@ fn deserialize_environment_ids<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<Vec<String>>, D::Error> {
     Vec::deserialize(deserializer).map(Some)
+}
+
+fn deserialize_fork_turns<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Option::<Box<RawValue>>::deserialize(deserializer)?
+        .map(|raw| {
+            if raw.get().starts_with('"') {
+                serde_json::from_str::<String>(raw.get()).map_err(D::Error::custom)
+            } else {
+                codex_protocol::json_whole_number::deserialize::<_, usize>(
+                    &mut serde_json::Deserializer::from_str(raw.get()),
+                )
+                .map(|count| count.to_string())
+                .map_err(D::Error::custom)
+            }
+        })
+        .transpose()
 }
 
 impl SpawnAgentArgs {
@@ -268,3 +291,6 @@ pub(crate) enum SpawnAgentResult {
         task_name: String,
     },
 }
+#[cfg(test)]
+#[path = "spawn_numeric_tests.rs"]
+mod numeric_tests;

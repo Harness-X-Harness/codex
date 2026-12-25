@@ -31,6 +31,10 @@ pub(crate) async fn open(path: &Path, mode: FsOpenMode) -> io::Result<tokio::fs:
 async fn open_with_mode(path: &Path, mode: RegularFileMode) -> io::Result<tokio::fs::File> {
     let path = path.to_path_buf();
     tokio::task::spawn_blocking(move || {
+        #[cfg(test)]
+        if matches!(mode, RegularFileMode::Replace) {
+            crate::file_system_mutation::test_support::pause_blocking(&path);
+        }
         open_regular_file(&path, mode).map(tokio::fs::File::from_std)
     })
     .await

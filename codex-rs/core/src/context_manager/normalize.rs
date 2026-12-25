@@ -90,9 +90,10 @@ impl PairIndex<'_> {
     }
 }
 
-pub(crate) fn ensure_call_outputs_present(
+pub(crate) fn ensure_call_outputs_present_except_hosted(
     items: &mut Vec<ResponseItemEnvelope>,
     restored_through_sequence: u64,
+    is_hosted: impl Fn(&ResponseItem) -> bool,
 ) {
     // Forks and recovered sessions can inherit a call before its output was written.
     let may_be_unfinished = |envelope: &ResponseItemEnvelope| {
@@ -112,7 +113,8 @@ pub(crate) fn ensure_call_outputs_present(
         let Some(key) = call_key(&envelope.item) else {
             continue;
         };
-        if outputs.contains(key) {
+        if outputs.contains(key) || (matches!(key, PairKey::Custom(_)) && is_hosted(&envelope.item))
+        {
             continue;
         }
 
