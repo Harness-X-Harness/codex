@@ -81,9 +81,7 @@ fn terminal(items: &Items, id: &str, status: &str) -> ImageGenerationItem {
             id: id.to_string(),
             status: "in_progress".to_string(),
             revised_prompt: None,
-            image: GeneratedImageRef::Inline {
-                result: String::new(),
-            },
+            image: GeneratedImageRef::Inline { result: "".into() },
             transparent_background: None,
             failure: None,
             saved_path: None,
@@ -170,7 +168,9 @@ fn assert_outputs(
             output: FunctionCallOutputPayload {
                 body: FunctionCallOutputBody::ContentItems(vec![
                     FunctionCallOutputContentItem::InputImage {
-                        image: ImageReference::Inline { image_url },
+                        image: ImageReference::Inline {
+                            image_url: image_url.into()
+                        },
                         detail: Some(DEFAULT_IMAGE_DETAIL)
                     },
                     FunctionCallOutputContentItem::InputText {
@@ -377,7 +377,7 @@ async fn installed_schema_and_runtime_reject_unsupported_grok_requests_before_ht
         );
     }
     let inline = history_image(ImageReference::Inline {
-        image_url: format!("data:image/png;base64,{PNG}"),
+        image_url: format!("data:image/png;base64,{PNG}").into(),
     });
     let file = history_image(ImageReference::File {
         file_id: "selected-file".to_string(),
@@ -398,13 +398,7 @@ async fn installed_schema_and_runtime_reject_unsupported_grok_requests_before_ht
         let failed = terminal(&items, "file", "failed");
         assert_eq!(
             (failed.image, failed.saved_path, failed.imagegen_request_id),
-            (
-                GeneratedImageRef::Inline {
-                    result: String::new(),
-                },
-                None,
-                None,
-            )
+            (GeneratedImageRef::Inline { result: "".into() }, None, None,)
         );
     }
     assert!(server.requests().await.is_empty());
@@ -634,9 +628,7 @@ async fn backend_and_codec_failures_complete_the_started_item_without_saving_an_
                 failed.imagegen_request_id
             ),
             (
-                GeneratedImageRef::Inline {
-                    result: String::new(),
-                },
+                GeneratedImageRef::Inline { result: "".into() },
                 None,
                 None,
                 Some("composition-image-request".to_string())
