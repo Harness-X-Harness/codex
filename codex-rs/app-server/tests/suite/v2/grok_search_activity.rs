@@ -397,6 +397,7 @@ async fn assert_failed_web_has_no_public_history_item(
     let request = app
         .send_thread_turns_list_request(ThreadTurnsListParams {
             thread_id: thread_id.into(),
+            defer_images: false,
             cursor: None,
             limit: Some(10),
             sort_direction: None,
@@ -405,9 +406,12 @@ async fn assert_failed_web_has_no_public_history_item(
         .await?;
     let page: ThreadTurnsListResponse = timeout(WAIT, app.read_response(request)).await??;
     assert!(page.next_cursor.is_none());
-    for turns in [&read.thread.turns, &page.data] {
+    for turns in [
+        read.thread.turns.iter().collect::<Vec<_>>(),
+        page.data.iter().map(|row| &row.turn).collect(),
+    ] {
         let searches = turns
-            .iter()
+            .into_iter()
             .flat_map(|turn| &turn.items)
             .filter_map(|item| match &item.payload {
                 ThreadItemPayload::WebSearch(search) => Some(search.id.as_str()),

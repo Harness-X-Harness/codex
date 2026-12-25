@@ -1,6 +1,6 @@
 use pretty_assertions::assert_eq;
-use serde_json::Value;
 
+use super::HistoryNotesToolOutput;
 use super::tool_spec;
 use crate::requests::HistoryListWindows;
 use crate::requests::HistoryReadItem;
@@ -10,17 +10,17 @@ use crate::requests::NotesSearchContents;
 fn history_tool_specs_keep_declared_count_and_offset_bounds() {
     for (spec, field, minimum) in [
         (
-            tool_spec::<HistoryListWindows, Value>(None, None),
+            tool_spec::<HistoryListWindows, HistoryNotesToolOutput>(None, None),
             "limit",
             1.0,
         ),
         (
-            tool_spec::<HistoryReadItem, Value>(None, None),
+            tool_spec::<HistoryReadItem, HistoryNotesToolOutput>(None, None),
             "offset_chars",
             0.0,
         ),
         (
-            tool_spec::<NotesSearchContents, Value>(None, None),
+            tool_spec::<NotesSearchContents, HistoryNotesToolOutput>(None, None),
             "max_matches_per_file",
             1.0,
         ),
