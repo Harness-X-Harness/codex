@@ -903,7 +903,6 @@ fn whole_number_stdin_replay_preserves_historical_keys_and_raw_evidence() -> any
         (r#""pty-1""#, "pty-1"),
         (r#"" 123 ""#, " 123 "),
         (r#"{"$serde_json::private::Number":"456.0"}"#, "456.0"),
-        (r#"{"$serde_json::private::RawValue":"789.0"}"#, "789.0"),
         ("123.5", "123.5"),
         ("123.50", "123.50"),
         ("123.00000000000000000001", "123.00000000000000000001"),
@@ -1009,6 +1008,9 @@ fn whole_number_stdin_replay_rejects_invalid_limits_and_missing_session_keys() -
             r#"{"session_id":true}"#,
             r#"{"session_id":[]}"#,
             r#"{"session_id":{}}"#,
+            // Current serde_json rejects nested RawValue sentinels. Retain the
+            // failed call and exact bytes, without fabricating a terminal key.
+            r#"{"session_id":{"$serde_json::private::RawValue":"789.0"}}"#,
         ]
         .map(str::to_string),
     );
