@@ -193,7 +193,6 @@ async fn configured_grok_provider_projects_production_request_and_stream() -> an
                 ReasoningSummary::Detailed,
                 /*service_tier*/ None,
                 &fixture.metadata,
-                /*reuse_response*/ true,
             )
             .await?;
         assert!(
@@ -456,6 +455,7 @@ deferred_executor = false
             name: "local_tool".into(),
             description: "An eager local function.".into(),
             input_schema: json!({"type":"object", "properties":{}, "additionalProperties":false}),
+            output_schema: None,
             defer_loading: false,
         })];
         if unsupported == "tool_search" {
@@ -463,6 +463,7 @@ deferred_executor = false
                 name: "deferred_lookup".into(),
                 description: "A discoverable deferred function.".into(),
                 input_schema: json!({"type":"object", "properties":{}, "additionalProperties":false}),
+                output_schema: None,
                 defer_loading: true,
             }));
         }

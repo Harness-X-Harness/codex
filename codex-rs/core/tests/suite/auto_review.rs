@@ -33,7 +33,6 @@ use codex_protocol::protocol::AskForApproval;
 use codex_protocol::protocol::EventMsg;
 
 use codex_protocol::protocol::GuardianAssessmentStatus;
-use codex_protocol::protocol::Op;
 use codex_protocol::protocol::PatchApplyStatus;
 use codex_protocol::protocol::ThreadSettingsOverrides;
 use codex_protocol::request_permissions::PermissionGrantScope;

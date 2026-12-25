@@ -200,7 +200,8 @@ async fn client_inject_records_history_after_turn_input_is_closed(retain_client_
     }
     session
         .inject_client_response_items(items.clone(), &turn_context)
-        .await;
+        .await
+        .expect("closed turn client input must be recorded");
     let history = session.clone_history().await;
     assert_eq!(
         history
