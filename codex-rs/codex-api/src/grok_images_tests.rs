@@ -110,7 +110,7 @@ fn edit(options: &ImageGenerationRequest, images: Vec<ImageReference>) -> ImageE
 
 fn inline(index: usize) -> ImageReference {
     ImageReference::Inline {
-        image_url: format!("data:image/png;base64,fixture{index}"),
+        image_url: format!("data:image/png;base64,fixture{index}").into(),
     }
 }
 
@@ -167,7 +167,6 @@ async fn generation_uses_explicit_dialect_and_preserves_telemetry_and_headers() 
                             image_metadata: Default::default(),
                         }],
                         background: None,
-                        quality: None,
                         size: None,
                     },
                     Some("image-request".to_string()),
@@ -372,7 +371,6 @@ async fn stock_generation_and_file_edit_keep_all_options_and_transparency() {
                     image_metadata: Default::default(),
                 }],
                 background: Some(ImageBackground::Transparent),
-                quality: Some(ImageQuality::High),
                 size: Some("1024x1536".to_string()),
             }
         );
@@ -437,7 +435,6 @@ async fn grok_normalizes_only_missing_created_and_preserves_generation_ids() {
                     },
                 ],
                 background: None,
-                quality: None,
                 size: None,
             }
         );

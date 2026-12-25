@@ -108,8 +108,7 @@ pub(crate) fn spawn_response_stream_with_search(
             telemetry,
             safety_buffering_treatment,
             chunked,
-            dialect,
-            search_activity,
+            (dialect == ApiDialect::Grok).then(|| GrokSequencer::new(search_activity)),
         )
         .await;
     });
@@ -636,8 +635,7 @@ pub async fn process_sse(
         telemetry,
         SafetyBufferingTreatment::default(),
         /*chunked*/ false,
-        ApiDialect::OpenAi,
-        SearchActivityAdmission::Disabled,
+        /*sequencer*/ None,
     )
     .await;
 }
@@ -649,12 +647,11 @@ async fn process_sse_with_treatment(
     telemetry: Option<Arc<dyn SseTelemetry>>,
     safety_buffering_treatment: SafetyBufferingTreatment,
     chunked: bool,
-    dialect: ApiDialect,
-    search_activity: SearchActivityAdmission,
+    mut sequencer: Option<GrokSequencer>,
 ) {
     let mut stream = (&mut body).eventsource();
     let mut last_server_model: Option<String> = None;
-    let mut sequencer = (dialect == ApiDialect::Grok).then(|| GrokSequencer::new(search_activity));
+    let is_grok = sequencer.is_some();
     let mut ready = VecDeque::new();
 
     loop {
@@ -750,7 +747,7 @@ async fn process_sse_with_treatment(
             }
         }
 
-        if dialect == ApiDialect::Grok
+        if is_grok
             && event.kind == "response.incomplete"
             && event.response.as_ref().is_some_and(|response| {
                 response["incomplete_details"]["reason"].as_str() == Some("interrupted")
@@ -763,7 +760,7 @@ async fn process_sse_with_treatment(
                 .await;
             return;
         }
-        let is_grok_error = dialect == ApiDialect::Grok && event.kind == "error";
+        let is_grok_error = is_grok && event.kind == "error";
         match process_responses_event(event) {
             Ok(Some(event)) => {
                 let is_completed = matches!(event, ResponseEvent::Completed { .. });
