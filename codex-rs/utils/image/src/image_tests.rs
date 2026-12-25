@@ -520,3 +520,6 @@ async fn cache_shares_live_source_bytes_but_only_retains_transformed_output() {
         &load(mode).bytes
     ));
 }
+
+#[path = "normalize_tests.rs"]
+mod normalize_tests;

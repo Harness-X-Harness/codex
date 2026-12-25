@@ -277,7 +277,10 @@ impl StatusReport {
         if let Some(provider_id) = &model_provider {
             config_entries.insert(2, ("provider", provider_id.clone()));
         }
-        if config.model_provider.wire_api == WireApi::Responses {
+        if matches!(
+            config.model_provider.wire_api,
+            WireApi::Responses | WireApi::GrokResponses
+        ) {
             let effort_value = reasoning_effort_override
                 .unwrap_or_else(|| config.model_reasoning_effort.clone())
                 .map(|effort| effort.to_string())

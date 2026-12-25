@@ -12792,7 +12792,9 @@ async fn abort_empty_active_turn_preserves_pending_input() {
         sess.input_queue
             .take_pending_input_for_turn_state(turn_state.as_ref())
             .await,
-        vec![TurnInput::ResponseItem(pending_item.into()).into()]
+        vec![super::input_queue::InputQueueEntry::from(
+            TurnInput::ResponseItem(pending_item.into())
+        )]
     );
 }
 
@@ -13072,7 +13074,8 @@ async fn stale_defer_mailbox_delivery_does_not_override_steered_input() {
 }
 
 #[tokio::test]
-async fn tool_calls_reopen_mailbox_delivery_for_current_turn() {
+async fn tool_calls_reopen_mailbox_delivery_for_current_turn() -> codex_protocol::error::Result<()>
+{
     let (sess, tc, _rx) = make_session_and_context_with_rx().await;
     let communication = InterAgentCommunication::new(
         AgentPath::try_from("/root/worker").expect("worker path should parse"),
@@ -13117,11 +13120,15 @@ async fn tool_calls_reopen_mailbox_delivery_for_current_turn() {
         cancellation_token: CancellationToken::new(),
     };
 
+    let search_activity = crate::session::search_activity::SearchActivityScope::new()?;
     let output = handle_output_item_done(
-        &mut ctx, item, /*previously_active_item*/ None, /*moderation*/ None,
+        &mut ctx,
+        item,
+        /*previously_active_item*/ None,
+        /*moderation*/ None,
+        &search_activity,
     )
-    .await
-    .expect("tool call should be handled");
+    .await?;
 
     assert!(output.needs_follow_up);
     assert!(output.tool_future.is_some());
@@ -13129,6 +13136,7 @@ async fn tool_calls_reopen_mailbox_delivery_for_current_turn() {
         (sess.input_queue.get_pending_input(&sess.active_turn).await).0,
         vec![TurnInput::InterAgentCommunication(communication.into()).into()],
     );
+    Ok(())
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

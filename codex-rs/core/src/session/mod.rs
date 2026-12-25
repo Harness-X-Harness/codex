@@ -271,6 +271,7 @@ mod guardian_checkpoint;
 mod handlers;
 pub(crate) mod inject;
 mod reasoning_effort;
+pub(crate) mod search_activity;
 pub(crate) mod submission;
 pub(crate) use reasoning_effort::RequestEffortUsage;
 pub(crate) use submission::Submission;
@@ -3250,6 +3251,10 @@ impl Session {
         item: TurnItem,
         started_at_ms: i64,
     ) -> ItemStartedEvent {
+        // Hosted starts without retention must remain reusable after failed attempts.
+        if !matches!(item, TurnItem::WebSearch(_)) {
+            search_activity::record_canonical_identity(turn_context, &item);
+        }
         let started_at_ms = turn_context
             .turn_timing_state
             .record_item_started(item.id(), started_at_ms)
@@ -3302,6 +3307,7 @@ impl Session {
         content_token_count: Option<u64>,
         user_input_extension_data: Option<&BTreeMap<String, Value>>,
     ) -> ItemCompletedEvent {
+        search_activity::record_canonical_identity(turn_context, &item);
         record_turn_ttfm_metric(turn_context, &item).await;
         for contributor in self.services.extensions.turn_lifecycle_contributors() {
             contributor

@@ -143,7 +143,7 @@ impl Session {
         Ok(())
     }
 
-    /// Returns the input if there is no active turn to inject into.
+    /// Returns the unchanged input if there is no open active-turn queue.
     #[expect(
         clippy::await_holding_invalid_type,
         reason = "active turn checks and turn state updates must remain atomic"
@@ -153,22 +153,19 @@ impl Session {
         input: Vec<T>,
     ) -> Result<(), Vec<T>> {
         let mut active = self.active_turn.lock().await;
-        match active.as_mut().filter(|turn| turn.finishing.is_none()) {
-            Some(active_turn) => {
-                self.input_queue
-                    .extend_pending_input_and_notify_for_turn_state(
-                        active_turn.turn_state.as_ref(),
-                        input
-                            .into_iter()
-                            .map(Into::into)
-                            .map(PendingTurnInput::ResponseItem)
-                            .collect(),
-                    )
-                    .await;
-                Ok(())
-            }
-            None => Err(input),
-        }
+        let Some(active_turn) = active.as_mut().filter(|turn| turn.finishing.is_none()) else {
+            return Err(input);
+        };
+        let mut turn_state = active_turn.turn_state.lock().await;
+        // A completion slot can remain occupied after its final input snapshot.
+        // Check before converting input so rejection preserves the original T.
+        let activity =
+            super::input_queue::push_turn_input_if_open(&mut turn_state, input, |item| {
+                PendingTurnInput::ResponseItem(item.into()).into()
+            })?;
+        drop(turn_state);
+        self.input_queue.signal_activity(activity);
+        Ok(())
     }
 
     /// Injects hook context into the running turn atomically.
@@ -181,22 +178,19 @@ impl Session {
         input: Vec<ResponseItem>,
     ) -> Result<(), Vec<ResponseItem>> {
         let mut active = self.active_turn.lock().await;
-        let Some(active_turn) = active.as_mut() else {
+        let Some(active_turn) = active.as_mut().filter(|turn| turn.finishing.is_none()) else {
             return Err(input);
         };
         if active_turn.task.is_none() {
             return Err(input);
         }
-        self.input_queue
-            .extend_pending_input_and_notify_for_turn_state(
-                active_turn.turn_state.as_ref(),
-                input
-                    .into_iter()
-                    .map(ResponseItemEnvelope::new)
-                    .map(PendingTurnInput::ResponseItem)
-                    .collect(),
-            )
-            .await;
+        let mut turn_state = active_turn.turn_state.lock().await;
+        let activity =
+            super::input_queue::push_turn_input_if_open(&mut turn_state, input, |item| {
+                PendingTurnInput::ResponseItem(ResponseItemEnvelope::new(item)).into()
+            })?;
+        drop(turn_state);
+        self.input_queue.signal_activity(activity);
         Ok(())
     }
 
@@ -226,16 +220,17 @@ impl Session {
             return 0;
         }
         if let Some(active_turn) = active.as_mut().filter(|turn| turn.finishing.is_none()) {
-            self.input_queue
-                .extend_pending_input_and_notify_for_turn_state(
-                    active_turn.turn_state.as_ref(),
-                    items
-                        .into_iter()
-                        .map(PendingTurnInput::ResponseItem)
-                        .collect(),
-                )
-                .await;
-            return 0;
+            let mut turn_state = active_turn.turn_state.lock().await;
+            match super::input_queue::push_turn_input_if_open(&mut turn_state, items, |item| {
+                PendingTurnInput::ResponseItem(item).into()
+            }) {
+                Ok(activity) => {
+                    drop(turn_state);
+                    self.input_queue.signal_activity(activity);
+                    return 0;
+                }
+                Err(rejected) => items = rejected,
+            }
         }
         let finishing = active.as_ref().and_then(|turn| turn.finishing.clone());
         drop(active);
