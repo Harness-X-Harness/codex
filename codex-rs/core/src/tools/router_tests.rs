@@ -945,7 +945,7 @@ fn flat_collaboration_calls_keep_configured_plaintext_logging_redaction() {
             else {
                 panic!("expected restored collaboration call");
             };
-            let mut call = router.build_tool_call(restored).unwrap().unwrap();
+            let mut call = router.build_tool_call(&restored).unwrap().unwrap();
             assert_eq!(call.encrypted_function_args, None);
             assert_eq!(
                 router.direct_source(&call),
@@ -1040,7 +1040,7 @@ fn grok_x_activity_never_activates_a_same_named_local_custom_consumer() {
         panic!("local completion")
     };
     assert!(!codex_protocol::grok_hosted::is_completed_x_search(&local));
-    let call = router.build_tool_call(local).unwrap().unwrap();
+    let call = router.build_tool_call(&local).unwrap().unwrap();
     assert_eq!(
         call.tool_name,
         ToolName::plain("x_keyword_search").with_default_namespace()

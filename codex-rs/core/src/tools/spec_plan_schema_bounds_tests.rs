@@ -106,6 +106,7 @@ async fn bounded_dynamic_schema_reaches_direct_plan_and_code_mode_registry() {
             name: "bounded_input".to_string(),
             description: "A bounded input".to_string(),
             input_schema: schema.clone(),
+            output_schema: None,
             defer_loading: false,
         };
         let plan = probe_with(

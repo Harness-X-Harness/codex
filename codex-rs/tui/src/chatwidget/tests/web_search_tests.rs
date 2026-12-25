@@ -115,6 +115,7 @@ async fn canonical_web_thread_snapshot_retains_completed_search() {
     chat.replay_thread_turns(
         vec![Turn {
             id: "turn-1".into(),
+            client_turn_id: None,
             root_turn_id: None,
             items_view: codex_app_server_protocol::TurnItemsView::Full,
             items: vec![completed_web_item()],

@@ -232,6 +232,7 @@ async fn grok_spawn_handlers_keep_captured_provider_catalog_and_child_identity(
                 EventMsg::TurnComplete(TurnCompleteEvent {
                     root_turn_id: Some(context.root_turn_id()),
                     turn_id: context.sub_id.clone(),
+                    client_turn_id: context.client_turn_id.clone(),
                     started_at: None,
                     last_agent_message: Some("grok child result".into()),
                     error: None,

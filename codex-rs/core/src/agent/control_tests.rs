@@ -1591,7 +1591,7 @@ async fn check_v2_agent_reload(route: V2ReloadRoute, grok: bool) {
             .await
             .is_some()
     );
-    control.forget_v2_residency(spawned_agent.thread_id);
+    control.runtime.forget_v2_residency(spawned_agent.thread_id);
     assert_matches!(
         control
             .inspect_agent(spawned_agent.thread_id)
@@ -1849,7 +1849,7 @@ async fn check_v2_agent_reload(route: V2ReloadRoute, grok: bool) {
     drop(other_owner_residency);
     wrong_parent.shutdown_and_wait().await.unwrap();
     harness.manager.remove_thread(&wrong_owner.thread_id).await;
-    control.forget_v2_residency(wrong_owner.thread_id);
+    control.runtime.forget_v2_residency(wrong_owner.thread_id);
     if grok {
         reloaded_child.shutdown_and_wait().await.unwrap();
         assert!(
@@ -1859,7 +1859,7 @@ async fn check_v2_agent_reload(route: V2ReloadRoute, grok: bool) {
                 .await
                 .is_some()
         );
-        control.forget_v2_residency(spawned_agent.thread_id);
+        control.runtime.forget_v2_residency(spawned_agent.thread_id);
         let error = control
             .ensure_v2_agent_loaded(
                 harness.config.clone(),
