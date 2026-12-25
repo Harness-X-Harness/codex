@@ -14,6 +14,8 @@ fn generated_image_normalization_preserves_decoded_pixels_dimensions_and_metadat
             .to_rgba8();
         let result = normalize_to_png(Path::new("generated-image"), original.clone(), IMAGE_BUDGET)
             .expect("normalize supported still image");
+        // Metadata-preserving normalization is not the prompt-image sanitizer.
+        assert_eq!(result.sanitized_color, None);
         assert_eq!(
             (result.mime.as_str(), result.width, result.height),
             ("image/png", 3, 2)

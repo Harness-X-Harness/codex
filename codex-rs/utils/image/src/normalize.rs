@@ -75,6 +75,7 @@ pub fn normalize_to_png(
             source_height: height,
             width,
             height,
+            sanitized_color: None,
         });
     }
     if format == ImageFormat::WebP
@@ -114,6 +115,7 @@ pub fn normalize_to_png(
         source_height: height,
         width: decoded.width(),
         height: decoded.height(),
+        sanitized_color: None,
     })
 }
 
