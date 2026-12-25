@@ -15,6 +15,10 @@ import subprocess
 
 
 PHASES = ("before-strip", "after-strip", "staged")
+# The unstripped linker output includes the debugging information that is
+# separately archived and removed before distribution. Keep its diagnostic
+# capture bounded independently of the stripped/staged runtime.
+MAX_PRE_STRIP_BINARY_BYTES = 8 * 1024**3
 MAX_BINARY_BYTES = 2 * 1024**3
 MAX_OUTPUT_BYTES = 1024**2
 
@@ -61,8 +65,14 @@ def command(argv, output, timeout=30):
 def capture(binary, evidence, phase):
     binary = binary.resolve(strict=True)
     size = binary.stat().st_size
-    if not binary.is_file() or not 0 < size <= MAX_BINARY_BYTES:
-        raise ValueError("binary outside diagnostic size bound")
+    size_limit = (
+        MAX_PRE_STRIP_BINARY_BYTES if phase == "before-strip" else MAX_BINARY_BYTES
+    )
+    if not binary.is_file() or not 0 < size <= size_limit:
+        raise ValueError(
+            f"{phase}: binary outside diagnostic size bound "
+            f"(bytes={size}, limit={size_limit})"
+        )
     root = evidence / phase
     root.mkdir(parents=True, exist_ok=False)
     sha = digest(binary)

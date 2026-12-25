@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Exercise actual startup probes, retained bytes and the mandatory failure gate."""
 
+from contextlib import redirect_stdout
 import gzip
+import io
 import json
 import os
 from pathlib import Path
@@ -10,6 +12,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 import diagnose_linux_binary as diagnostics
 
@@ -59,6 +62,45 @@ class LinuxStartupDiagnostics(unittest.TestCase):
         )
         result = self.invoke("--require-success")
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_only_unstripped_diagnostic_accepts_larger_debug_binary(self):
+        binary = self.binary()
+        size = binary.stat().st_size
+        with (
+            mock.patch.object(diagnostics, "MAX_BINARY_BYTES", size - 1),
+            mock.patch.object(diagnostics, "MAX_PRE_STRIP_BINARY_BYTES", size),
+            mock.patch.dict(os.environ, self.env),
+            redirect_stdout(io.StringIO()),
+        ):
+            diagnostics.capture(binary, self.evidence, "before-strip")
+            report = json.loads(
+                (self.evidence / "before-strip/result.json").read_text()
+            )
+            self.assertEqual(report["binary_bytes"], size)
+            self.assertEqual(report["probe_exit"], 0)
+            snapshots = list((self.evidence / "binaries").glob("*.gz"))
+            self.assertEqual(len(snapshots), 1)
+            self.assertEqual(
+                gzip.decompress(snapshots[0].read_bytes()), binary.read_bytes()
+            )
+            for phase in ("after-strip", "staged"):
+                with self.assertRaisesRegex(
+                    ValueError, rf"{phase}: binary outside diagnostic size bound"
+                ):
+                    diagnostics.capture(binary, self.evidence, phase)
+                self.assertFalse((self.evidence / phase).exists())
+            with self.assertRaises(FileNotFoundError):
+                diagnostics.require_success(self.evidence)
+
+    def test_unstripped_diagnostic_still_rejects_over_its_own_bound(self):
+        binary = self.binary()
+        size = binary.stat().st_size
+        with mock.patch.object(diagnostics, "MAX_PRE_STRIP_BINARY_BYTES", size - 1):
+            with self.assertRaisesRegex(
+                ValueError, rf"before-strip: binary outside diagnostic size bound.*bytes={size}"
+            ):
+                diagnostics.capture(binary, self.evidence, "before-strip")
+        self.assertFalse(self.evidence.exists())
 
     def test_early_failure_keeps_later_comparisons_and_cannot_pass(self):
         bad = self.binary("before", status=139)
