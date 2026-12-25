@@ -61,7 +61,9 @@ runs:
         # they inject an interpreter into Rust's self-relocating executable.
         # Supply the static PIE linker mode explicitly, preserving PIE/ASLR.
         # https://github.com/rust-lang/rust/issues/95926
-        echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS=-C link-arg=-Wl,-static,-pie,--no-dynamic-linker,-z,text" >> "$GITHUB_ENV"
+        # Limit the GNU linker's symbol-table cache for the large static runtime.
+        # The same static PIE probe and packaged startup checks still apply.
+        echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS=-C link-arg=-Wl,-static,-pie,--no-dynamic-linker,-z,text,--no-keep-memory" >> "$GITHUB_ENV"
     - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
       if: runner.os == 'Linux'
       with:
