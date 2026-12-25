@@ -60,7 +60,7 @@ async fn unsupported_filesystem_does_not_fall_back_to_an_ordinary_write() {
     let path = root.join("file");
     std::fs::write(&path, b"before").expect("initial bytes");
     let uri = PathUri::from_host_native_path(&path).expect("path URI");
-    let error = DirectFileSystem
+    let error = DirectFileSystem::SANDBOX_HELPER
         .write_file_if_unchanged(
             &uri,
             b"before".to_vec(),
@@ -301,10 +301,9 @@ async fn cancelled_waiter_retains_its_real_blocking_effect(kind: &str) {
                     .expect("existing writable file");
                 let manager = crate::file_handle::FileHandleManager::default();
                 manager
-                    .open(
-                        handle_id.clone(),
-                        std::future::ready(Ok(tokio::fs::File::from_std(file))),
-                    )
+                    .reserve(handle_id.clone())
+                    .expect("reserved handle")
+                    .open(std::future::ready(Ok(tokio::fs::File::from_std(file))))
                     .await
                     .expect("registered handle");
                 manager
