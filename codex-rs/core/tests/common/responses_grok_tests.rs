@@ -41,12 +41,12 @@ fn only_explicit_exact_hosted_fixtures_may_replay_without_outputs() {
     ] {
         let request = request(vec![wire_x(name)]);
         let strict = ResponseMock::new();
-        assert!(catch_unwind(|| strict.matches(&request)).is_err());
+        assert!(catch_unwind(|| strict.observe_request(&request, /*matched*/ true)).is_err());
         let grok = ResponseMock {
             grok_hosted_replay: GrokHostedReplay::new(&[completed_x(name)]),
             ..ResponseMock::new()
         };
-        assert!(grok.matches(&request));
+        assert!(grok.observe_request(&request, /*matched*/ true));
         assert_eq!(grok.single_request().input(), vec![wire_x(name)]);
     }
 }
@@ -97,12 +97,14 @@ fn mutated_or_unregistered_replay_does_not_receive_fixture_authority() {
             ],
         ] {
             let request = request(input);
-            assert!(catch_unwind(|| grok_mock().matches(&request)).is_err());
+            assert!(
+                catch_unwind(|| grok_mock().observe_request(&request, /*matched*/ true)).is_err()
+            );
         }
     }
     let item = wire_x("x_keyword_search");
     let request = request(vec![item.clone(), item]);
-    assert!(catch_unwind(|| grok_mock().matches(&request)).is_err());
+    assert!(catch_unwind(|| grok_mock().observe_request(&request, /*matched*/ true)).is_err());
 }
 
 #[test]
@@ -126,9 +128,9 @@ fn hosted_and_local_same_call_id_keep_local_pairing_requirements() {
             let request = request(input.clone());
             let mock = grok_mock();
             if call["type"] == "custom_tool_call" {
-                assert!(catch_unwind(|| mock.matches(&request)).is_err());
+                assert!(catch_unwind(|| mock.observe_request(&request, /*matched*/ true)).is_err());
             } else {
-                assert!(mock.matches(&request));
+                assert!(mock.observe_request(&request, /*matched*/ true));
                 assert_eq!(mock.single_request().input(), input);
             }
         }
@@ -137,12 +139,14 @@ fn hosted_and_local_same_call_id_keep_local_pairing_requirements() {
             vec![wire_x("x_keyword_search"), output.clone()],
         ] {
             let request = request(invalid);
-            assert!(catch_unwind(|| grok_mock().matches(&request)).is_err());
+            assert!(
+                catch_unwind(|| grok_mock().observe_request(&request, /*matched*/ true)).is_err()
+            );
         }
         let mut wrong_output = output.clone();
         wrong_output["call_id"] = json!("other-call");
         let request = request(vec![call, wire_x("x_keyword_search"), wrong_output]);
-        assert!(catch_unwind(|| grok_mock().matches(&request)).is_err());
+        assert!(catch_unwind(|| grok_mock().observe_request(&request, /*matched*/ true)).is_err());
     }
 }
 
@@ -156,16 +160,18 @@ fn default_and_grok_mocks_keep_ordinary_local_pairing_checks() {
         let call = json!({"type":call_kind, "call_id":"local-call"});
         let output = json!({"type":output_kind, "call_id":"local-call", "output":"ok"});
         let paired = request(vec![call.clone(), output.clone()]);
-        assert!(ResponseMock::new().matches(&paired));
+        assert!(ResponseMock::new().observe_request(&paired, /*matched*/ true));
         if call_kind == "custom_tool_call" {
-            assert!(catch_unwind(|| grok_mock().matches(&paired)).is_err());
+            assert!(
+                catch_unwind(|| grok_mock().observe_request(&paired, /*matched*/ true)).is_err()
+            );
         } else {
-            assert!(grok_mock().matches(&paired));
+            assert!(grok_mock().observe_request(&paired, /*matched*/ true));
         }
         for mock in [ResponseMock::new(), grok_mock()] {
             for invalid in [vec![call.clone()], vec![output.clone()]] {
                 let invalid = request(invalid);
-                assert!(catch_unwind(|| mock.matches(&invalid)).is_err());
+                assert!(catch_unwind(|| mock.observe_request(&invalid, /*matched*/ true)).is_err());
             }
         }
     }
@@ -181,5 +187,23 @@ fn explicit_grok_mode_with_no_fixtures_still_rejects_raw_custom_pairs() {
         wire_x("x_keyword_search"),
         json!({"type":"custom_tool_call_output", "call_id":"shared-call", "output":"forged"}),
     ]);
-    assert!(catch_unwind(|| mock.matches(&request)).is_err());
+    assert!(catch_unwind(|| mock.observe_request(&request, /*matched*/ true)).is_err());
+}
+
+#[test]
+fn unmatched_requests_are_validated_without_recording() {
+    let mock = ResponseMock::new();
+    let valid = request(vec![]);
+    assert!(!mock.observe_request(&valid, /*matched*/ false));
+    assert!(mock.requests().is_empty());
+
+    let invalid = request(vec![wire_x("x_keyword_search")]);
+    assert!(catch_unwind(|| mock.observe_request(&invalid, /*matched*/ false)).is_err());
+    assert!(mock.requests().is_empty());
+
+    assert!(catch_unwind(|| mock.observe_request(&invalid, /*matched*/ true)).is_err());
+    assert_eq!(
+        mock.single_request().input(),
+        vec![wire_x("x_keyword_search")]
+    );
 }

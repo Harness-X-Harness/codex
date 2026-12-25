@@ -74,6 +74,20 @@ impl ResponseMock {
         }
     }
 
+    fn observe_request(&self, request: &wiremock::Request, matched: bool) -> bool {
+        // Keep matches visible even if validation panics in wiremock's connection task.
+        if matched {
+            self.requests
+                .lock()
+                .unwrap()
+                .push(ResponsesRequest(request.clone()));
+            self.request_log_updated.notify_waiters();
+        }
+        // A fallback mock may still serve a rejected request.
+        validate_request_body_invariants(request, &self.grok_hosted_replay);
+        matched
+    }
+
     /// Wait for the matching request at zero-based `index`, even if it already arrived.
     pub async fn wait_for_request(&self, index: usize) -> ResponsesRequest {
         loop {
@@ -1263,19 +1277,7 @@ fn base_mock_with_recorder(
     let mock = Mock::given(method("POST"))
         .and(path_regex(".*/responses$"))
         .and(move |request: &wiremock::Request| {
-            let matched = matcher.matches(request);
-            // Keep matches visible even if validation panics in wiremock's connection task.
-            if matched {
-                recorder
-                    .requests
-                    .lock()
-                    .unwrap()
-                    .push(ResponsesRequest(request.clone()));
-                recorder.request_log_updated.notify_waiters();
-            }
-            // A fallback mock may still serve a rejected request.
-            validate_request_body_invariants(request, &recorder.grok_hosted_replay);
-            matched
+            recorder.observe_request(request, matcher.matches(request))
         });
     (mock, response_mock)
 }
