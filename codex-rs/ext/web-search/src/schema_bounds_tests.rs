@@ -18,6 +18,9 @@ fn trusted_web_tool_spec_keeps_unsigned_numeric_bounds() {
             "https://chatgpt.com/backend-api".to_string(),
         )),
         settings: Default::default(),
+        description: crate::description::web_run_description(
+            None, /*supports_literature_search*/ false,
+        ),
         supports_literature_search: false,
         originator: None,
     };
