@@ -1231,9 +1231,9 @@ async fn cancelled_v2_send_finishes_reload_registration() {
         )])
         .await
         .unwrap();
-    // The existing fixture has no task runner to finish its initial turn.
-    thread.session.mark_interrupted();
-    *thread.session.active_turn.lock().await = None;
+    // The reload helper has settled the initial task and recorded its interruption.
+    assert!(thread.session.active_turn.lock().await.is_none());
+    assert_eq!(thread.agent_status().await, AgentStatus::Interrupted);
     assert_eq!(
         harness.manager.try_evict_v2_thread(thread).await.unwrap(),
         ThreadEvictionOutcome::Evicted,
@@ -1309,7 +1309,9 @@ async fn cancelled_v2_send_finishes_reload_registration() {
     );
     // Evict and reload again with the single child slot. This also catches a leaked
     // pin or pending residency reservation left behind by the cancelled sender.
-    assert_eq!(reloaded.agent_status().await, AgentStatus::PendingInit);
+    // Stock restores the last persisted interruption on resume; cancellation of
+    // the sender must neither erase that status nor leave the worker busy.
+    assert_eq!(reloaded.agent_status().await, AgentStatus::Interrupted);
     let membership = control.runtime.admit_start().unwrap();
     let slot = control
         .reserve_v2_residency_slot(&state, &harness.config, &membership, ThreadId::new())
@@ -1459,7 +1461,10 @@ async fn check_v2_agent_reload(route: V2ReloadRoute, grok: bool) {
     }
     let germany = RequestCountry::from_iso_code("DE").unwrap();
     let united_states = RequestCountry::from_iso_code("US").unwrap();
-    config.multi_agent_v2.max_concurrent_threads_per_session = 3;
+    // Root plus the nested owner, the pinned unrelated sibling, and one free
+    // child slot. The pending reservation must fill the free slot, not evict
+    // the owner before the parent-controlled reload begins.
+    config.multi_agent_v2.max_concurrent_threads_per_session = 4;
     config.permissions.allow_login_shell = true;
     config
         .permissions
@@ -1718,6 +1723,14 @@ async fn check_v2_agent_reload(route: V2ReloadRoute, grok: bool) {
                 .reserve_v2_residency_slot(&state, &harness.config, &membership, ThreadId::new())
                 .await
                 .unwrap();
+            assert!(
+                harness
+                    .manager
+                    .get_thread(parent_thread_id)
+                    .await
+                    .is_ok_and(|registered| Arc::ptr_eq(&registered, &parent_thread)),
+                "reserving the final free slot must not evict the owner before reload",
+            );
             harness
                 .manager
                 .ensure_multi_agent_v2_child_loaded(spawned_agent.thread_id)
