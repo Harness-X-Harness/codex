@@ -1,8 +1,9 @@
 use super::AdditionalProperties;
 use super::JsonSchema;
+use super::parse_external_tool_input_schema;
 use super::parse_tool_input_schema;
-use super::parse_tool_input_schema_with_max_bytes;
 use super::parse_tool_input_schema_without_compaction;
+use crate::CodeModeSchemaOptions;
 use crate::ResponsesApiNamespace;
 use crate::ResponsesApiNamespaceTool;
 use crate::ToolName;
@@ -19,6 +20,7 @@ fn dynamic(input_schema: Value) -> DynamicToolFunctionSpec {
         name: "bounded".to_string(),
         description: "Bounded lookup".to_string(),
         input_schema,
+        output_schema: None,
         defer_loading: false,
     }
 }
@@ -174,7 +176,7 @@ fn malformed_recognized_bounds_fail_direct_trusted_compacted_and_tool_conversion
             assert!(serde_json::from_value::<JsonSchema>(source.clone()).is_err());
             assert!(parse_tool_input_schema(&source).is_err());
             assert!(parse_tool_input_schema_without_compaction(&source).is_err());
-            assert!(parse_tool_input_schema_with_max_bytes(&source, /*max_bytes*/ 0).is_err());
+            assert!(parse_external_tool_input_schema(&source, Some(0)).is_err());
             let dynamic = dynamic(source.clone());
             let mcp = mcp(source);
             assert!(crate::parse_dynamic_tool(&dynamic).is_err());
@@ -396,12 +398,12 @@ fn compaction_counts_preserved_bounds_at_the_exact_utf8_budget() {
     let bytes = serde_json::to_vec(&source).expect("source JSON").len();
     assert_eq!(
         serde_json::to_value(
-            parse_tool_input_schema_with_max_bytes(&source, bytes).expect("exact budget")
+            parse_external_tool_input_schema(&source, Some(bytes)).expect("exact budget")
         )
         .expect("schema"),
         source
     );
-    let compacted = parse_tool_input_schema_with_max_bytes(&source, bytes - 1).expect("compaction");
+    let compacted = parse_external_tool_input_schema(&source, Some(bytes - 1)).expect("compaction");
     let mut expected = source.clone();
     expected
         .as_object_mut()
@@ -437,7 +439,7 @@ fn compaction_counts_preserved_bounds_at_the_exact_utf8_budget() {
         .remove("maxItems");
     assert_eq!(
         serde_json::to_value(
-            parse_tool_input_schema_with_max_bytes(&source, bytes - 1)
+            parse_external_tool_input_schema(&source, Some(bytes - 1))
                 .expect("bounds-free control")
         )
         .expect("schema"),
@@ -471,12 +473,16 @@ fn mcp_and_dynamic_bounds_reach_responses_and_code_mode_without_changing_argumen
         });
         let code = crate::collect_code_mode_tool_definitions(
             [&namespace],
-            /*code_mode_input_schema_max_bytes*/ None,
+            CodeModeSchemaOptions::default(),
             ToolCatalogFormat::Legacy,
         );
         assert_eq!(code.len(), 1);
         assert_eq!(code[0].input_schema, Some(source.clone()));
-        assert!(code[0].description.contains("count?: number;"));
+        assert!(
+            code[0]
+                .description
+                .contains("count?: number /* minimum: 1, maximum: 5 */;")
+        );
         let mut unbounded = source.clone();
         unbounded["properties"]["count"] = json!({"type":"integer"});
         unbounded["properties"]["images"] = json!({"type":"array","items":{"type":"string"}});
@@ -489,10 +495,18 @@ fn mcp_and_dynamic_bounds_reach_responses_and_code_mode_without_changing_argumen
         });
         let control = crate::collect_code_mode_tool_definitions(
             [&unbounded],
-            /*code_mode_input_schema_max_bytes*/ None,
+            CodeModeSchemaOptions::default(),
             ToolCatalogFormat::Legacy,
         );
-        assert_eq!(code[0].description, control[0].description);
+        // Upstream 0.180 describes numeric constraints as annotations, not
+        // new argument types. The unbounded control is otherwise identical.
+        assert_eq!(
+            code[0]
+                .description
+                .replace(" /* minimum: 1, maximum: 5 */", ""),
+            control[0].description
+        );
+        assert!(control[0].description.contains("count?: number;"));
     }
 }
 
@@ -556,7 +570,7 @@ fn agent_plugin_full_tool_budget_includes_bounds() {
 }
 
 #[test]
-fn code_mode_retains_large_bounded_schemas_without_inflating_argument_types() {
+fn code_mode_retains_large_bounded_schemas_and_respects_annotated_render_budget() {
     let properties: serde_json::Map<String, Value> = (0..256)
         .map(|index| {
             (
@@ -572,17 +586,60 @@ fn code_mode_retains_large_bounded_schemas_without_inflating_argument_types() {
         crate::dynamic_tool_to_responses_api_tool(&dynamic(source.clone())).expect("dynamic spec"),
     );
     for limit in [None, Some(source_bytes)] {
-        let definitions =
-            crate::collect_code_mode_tool_definitions([&spec], limit, ToolCatalogFormat::Legacy);
+        let definitions = crate::collect_code_mode_tool_definitions(
+            [&spec],
+            CodeModeSchemaOptions {
+                input_schema_max_bytes: limit,
+                ..Default::default()
+            },
+            ToolCatalogFormat::Legacy,
+        );
         assert_eq!(definitions[0].input_schema, Some(source.clone()));
         assert_eq!(
             definitions[0].input_schema_max_bytes,
             Some(limit.unwrap_or(codex_code_mode::DEFAULT_INPUT_SCHEMA_MAX_BYTES))
         );
-        assert!(
-            definitions[0].description.contains("value255?: number;"),
-            "{}",
-            definitions[0].description
-        );
+        if limit.is_none() {
+            // The annotations push the rendered object above the stock 16KB
+            // cap, but the original schema must remain intact for the runtime.
+            assert!(definitions[0].description.contains("args: unknown"));
+        } else {
+            assert!(
+                definitions[0]
+                    .description
+                    .contains("value255?: number /* minimum: 0, maximum: 18446744073709551615 */;"),
+                "{}",
+                definitions[0].description
+            );
+            assert_eq!(
+                definitions[0]
+                    .description
+                    .matches(" /* minimum: 0, maximum: ")
+                    .count(),
+                256
+            );
+        }
     }
+    let mut unbounded = source;
+    for property in unbounded["properties"]
+        .as_object_mut()
+        .expect("properties")
+        .values_mut()
+    {
+        let property = property.as_object_mut().expect("bound property");
+        property.remove("minimum");
+        property.remove("maximum");
+    }
+    let unbounded_spec = ToolSpec::Function(
+        crate::dynamic_tool_to_responses_api_tool(&dynamic(unbounded.clone()))
+            .expect("unbounded dynamic spec"),
+    );
+    let control = crate::collect_code_mode_tool_definitions(
+        [&unbounded_spec],
+        CodeModeSchemaOptions::default(),
+        ToolCatalogFormat::Legacy,
+    );
+    assert_eq!(control[0].input_schema, Some(unbounded));
+    assert!(control[0].description.contains("value255?: number;"));
+    assert_eq!(control[0].description.matches("?: number;").count(), 256);
 }
