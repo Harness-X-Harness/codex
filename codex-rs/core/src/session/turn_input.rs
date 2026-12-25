@@ -1204,7 +1204,7 @@ impl Session {
             .turn_metadata_state
             .update_responsesapi_client_metadata(responsesapi_client_metadata);
 
-        let mut input = match input {
+        let mut queued_input = match &mut *input {
             SubmittedTurnInput::UserInput { content, client_id } => TurnInput::UserInput {
                 content: std::mem::take(content),
                 client_id: client_id.clone(),
@@ -1226,26 +1226,44 @@ impl Session {
         };
         // The first visible item can be a steer when a turn starts with context alone.
         // Keep the sender's output kind but never promote this delivery to the opener.
-        if let TurnInput::FunctionCallOutput { is_steer, .. } = &mut input {
+        if let TurnInput::FunctionCallOutput { is_steer, .. } = &mut queued_input {
             *is_steer = true;
         }
-        self.bind_realtime_handoffs_to_turn(std::slice::from_ref(&input), active_turn_id)
+        self.bind_realtime_handoffs_to_turn(std::slice::from_ref(&queued_input), active_turn_id)
             .await;
-        let user_steer =
-            matches!(&input, TurnInput::UserInput { metadata, .. } if metadata.origin.is_user());
+        let user_steer = matches!(&queued_input, TurnInput::UserInput { metadata, .. } if metadata.origin.is_user());
         {
             // Keep the steer and its delivery hold in the same batch, even if
             // verification opens after the message arrives.
             let mut state = active_turn.turn_state.lock().await;
-            let activity = super::input_queue::push_turn_input_if_open(
+            let activity = match super::input_queue::push_turn_input_if_open(
                 &mut state,
                 vec![InputQueueEntry {
-                    input,
+                    input: queued_input,
                     additional_context: additional_context.take().map(SubmittedAdditionalContext),
                 }],
                 std::convert::identity,
-            )
-            .expect("active-turn lock keeps the running task input queue open");
+            ) {
+                Ok(activity) => activity,
+                Err(mut rejected) => {
+                    // Defend the fallback contract even if the queue ownership
+                    // invariant changes: a rejected steer returns its payload.
+                    if let Some(entry) = rejected.pop() {
+                        if let (
+                            SubmittedTurnInput::UserInput { content, .. },
+                            TurnInput::UserInput {
+                                content: rejected_content,
+                                ..
+                            },
+                        ) = (input, entry.input)
+                        {
+                            *content = rejected_content;
+                        }
+                        *additional_context = entry.additional_context.map(|context| context.0);
+                    }
+                    return Err(NotSubmittedReason::NoActiveTurn);
+                }
+            };
             if user_steer {
                 state.pending_input.queued_steer = Some(
                     self.services
