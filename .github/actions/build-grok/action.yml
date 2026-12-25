@@ -61,9 +61,11 @@ runs:
         # they inject an interpreter into Rust's self-relocating executable.
         # Supply the static PIE linker mode explicitly, preserving PIE/ASLR.
         # https://github.com/rust-lang/rust/issues/95926
-        # Limit the GNU linker's symbol-table cache for the large static runtime.
-        # The same static PIE probe and packaged startup checks still apply.
-        echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS=-C link-arg=-Wl,-static,-pie,--no-dynamic-linker,-z,text,--no-keep-memory" >> "$GITHUB_ENV"
+        # Use LLD (also installed by the stock musl builder) with one linker
+        # thread: GNU ld repeatedly loses the runner under memory pressure,
+        # even with --no-keep-memory.
+        # Keep the same static PIE probe, symbol archive, and startup checks.
+        echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS=-C link-arg=-fuse-ld=lld -C link-arg=-Wl,-static,-pie,--no-dynamic-linker,-z,text,--threads=1" >> "$GITHUB_ENV"
     - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
       if: runner.os == 'Linux'
       with:
@@ -84,6 +86,7 @@ runs:
       run: |
         set -euo pipefail
         ulimit -c 0
+        ld.lld --version
         probe="$RUNNER_TEMP/grok-musl-link-check"
         mkdir -p "$probe/src"
         printf '%s\n' '[package]' 'name = "grok-musl-link-check"' 'version = "0.0.0"' 'edition = "2024"' > "$probe/Cargo.toml"
@@ -150,6 +153,7 @@ runs:
           cargo -vV
           zig version
           "$CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER" --version
+          ld.lld --version
           objcopy --version
           strip --version
           printf 'AWS_LC_SYS_NO_JITTER_ENTROPY=%s\n' "$AWS_LC_SYS_NO_JITTER_ENTROPY"

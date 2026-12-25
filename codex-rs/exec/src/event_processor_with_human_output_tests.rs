@@ -400,7 +400,7 @@ async fn config_summary_entries_include_only_writable_workspace_roots() {
         ))
         .expect("set permission profile");
 
-    let session_configured_event = SessionConfiguredEvent {
+    let mut session_configured_event = SessionConfiguredEvent {
         session_id: SessionId::new(),
         thread_id: ThreadId::new(),
         forked_from_id: None,
@@ -436,21 +436,29 @@ async fn config_summary_entries_include_only_writable_workspace_roots() {
     config.model_reasoning_summary = Some(ReasoningSummary::Detailed);
     for wire_api in [WireApi::Responses, WireApi::GrokResponses] {
         config.model_provider.wire_api = wire_api;
-        let reasoning = config_summary_entries(
-            &config,
-            &session_configured_event,
-            &config.effective_workspace_roots(),
-        )
-        .into_iter()
-        .filter(|(key, _)| key.starts_with("reasoning"))
-        .map(|(key, value)| format!("{key}: {value}"))
-        .collect::<Vec<_>>()
-        .join("\n");
-        insta::allow_duplicates! {
-            insta::assert_snapshot!(reasoning, @"
-            reasoning effort: high
-            reasoning summaries: detailed
-            ");
+        // The summary displays the effective session effort, not the requested config.
+        for (effort, expected) in [
+            (
+                None,
+                "reasoning effort: none\nreasoning summaries: detailed",
+            ),
+            (
+                Some(ReasoningEffort::High),
+                "reasoning effort: high\nreasoning summaries: detailed",
+            ),
+        ] {
+            session_configured_event.reasoning_effort = effort;
+            let reasoning = config_summary_entries(
+                &config,
+                &session_configured_event,
+                &config.effective_workspace_roots(),
+            )
+            .into_iter()
+            .filter(|(key, _)| key.starts_with("reasoning"))
+            .map(|(key, value)| format!("{key}: {value}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+            assert_eq!(reasoning, expected);
         }
     }
 }
