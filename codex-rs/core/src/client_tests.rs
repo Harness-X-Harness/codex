@@ -1843,8 +1843,12 @@ fn websocket_prewarm_client(uri: &str) -> (ModelClient, CodexResponsesMetadata) 
     (client, metadata)
 }
 
+#[test_case::test_case(true; "managed_auth")]
+#[test_case::test_case(false; "independent_provider")]
 #[tokio::test]
-async fn websocket_reconnect_preserves_only_the_current_http_owner_token() -> anyhow::Result<()> {
+async fn websocket_reconnect_preserves_only_the_current_http_owner_token(
+    managed_auth: bool,
+) -> anyhow::Result<()> {
     use core_test_support::responses;
 
     core_test_support::skip_if_no_network!(Ok(()));
@@ -1861,13 +1865,18 @@ async fn websocket_reconnect_preserves_only_the_current_http_owner_token() -> an
     let (mut client, metadata) = websocket_prewarm_client(server.uri());
     let previous = AuthManager::from_auth_for_testing(CodexAuth::from_api_key("previous"));
     let current = AuthManager::from_auth_for_testing(CodexAuth::from_api_key("current"));
-    let provider = client.state.provider.info().clone();
+    let mut provider = client.state.provider.info().clone();
+    // Only the configured managed path owns the ambient login. An independent
+    // provider must not inherit either login's routing token.
+    provider.requires_openai_auth = managed_auth;
     Arc::get_mut(&mut client.state).unwrap().provider =
         create_model_provider(provider, Some(current.clone()));
     let mut session = client.new_session();
+    let expected_owner = managed_auth.then(|| current.auth_owner());
+    assert_eq!(client.auth_owner(), expected_owner);
     for (owner, expected) in [
         (previous.auth_owner(), None),
-        (current.auth_owner(), Some("token")),
+        (current.auth_owner(), managed_auth.then_some("token")),
     ] {
         session.websocket_session.auth_owner = Some(previous.auth_owner());
         session.turn_state = super::ResponsesTurnState::new(Some(owner), Some("token".into()));
@@ -1883,7 +1892,7 @@ async fn websocket_reconnect_preserves_only_the_current_http_owner_token() -> an
         );
         assert_eq!(
             session.turn_state_with_auth_owner(),
-            (expected.map(str::to_owned), Some(current.auth_owner()))
+            (expected.map(str::to_owned), expected_owner.clone())
         );
     }
     assert_eq!(server.handshakes().len(), 2);
