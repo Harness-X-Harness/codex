@@ -175,7 +175,10 @@ pub(crate) enum SamplingOutput {
 /// the model yields content, finalizes an item, or successfully completes.
 pub(crate) fn sampling_output(event: &ResponseEvent) -> SamplingOutput {
     let accepted = match event {
-        ResponseEvent::ServerModel(_)
+        // Transient hosted-search progress is neither canonical output nor a
+        // reason to suppress retry; the attempt scope clears it on failure.
+        ResponseEvent::SearchActivity { .. }
+        | ResponseEvent::ServerModel(_)
         | ResponseEvent::ModelVerifications(_)
         | ResponseEvent::SafetyBuffering(_)
         | ResponseEvent::ServerReasoningIncluded(_)

@@ -13,6 +13,24 @@ use std::sync::Arc;
 
 use super::*;
 
+#[test]
+fn search_activity_is_status_not_accepted_output() {
+    for state in [
+        codex_protocol::SearchActivityState::Running,
+        codex_protocol::SearchActivityState::Completed,
+    ] {
+        assert!(matches!(
+            sampling_output(&ResponseEvent::SearchActivity {
+                output_index: 0,
+                item_id: "ws_fixture".to_string(),
+                kind: codex_protocol::SearchActivityKind::Web,
+                state,
+            }),
+            SamplingOutput::Status
+        ));
+    }
+}
+
 fn empty_tools() -> Arc<RawValue> {
     Arc::from(RawValue::from_string("[]".to_string()).expect("valid tool JSON"))
 }

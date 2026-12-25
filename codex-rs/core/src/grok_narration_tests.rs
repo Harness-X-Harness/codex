@@ -46,6 +46,7 @@ fn narration_signature_becomes_commentary_and_thinking_does_not() {
         panic!("expected commentary message");
     };
     assert_eq!(message.phase, Some(MessagePhase::Commentary));
+    assert!(message.file_environment.is_none());
     assert!(message.id.starts_with("msg_"));
     let [AgentMessageContent::Text { text }] = message.content.as_slice() else {
         panic!("expected one narration text part");

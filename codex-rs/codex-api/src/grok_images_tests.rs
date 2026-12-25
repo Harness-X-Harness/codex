@@ -450,6 +450,37 @@ async fn grok_normalizes_only_missing_created_and_preserves_generation_ids() {
     assert_eq!(id.as_deref(), Some("image-request"));
 }
 
+// Stock 0.180 removed response quality; both dialects ignore the now
+// unrecognized response field while retaining request-quality validation.
+#[tokio::test]
+async fn response_quality_is_not_part_of_the_current_response_contract() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(success().set_body_json(json!({
+            "created": 42,
+            "data": [{"b64_json": "fixture"}],
+            "quality": "unrecognized"
+        })))
+        .expect(4)
+        .mount(&server)
+        .await;
+    for dialect in [ApiDialect::OpenAi, ApiDialect::Grok] {
+        let client = client(&server, "alias").with_dialect(dialect);
+        for result in [
+            client.generate(&generation(), HeaderMap::new()).await,
+            client
+                .edit(&edit(&generation(), vec![inline(0)]), HeaderMap::new())
+                .await,
+        ] {
+            let (response, id) = result.expect("unknown response field is ignored");
+            assert_eq!(response.created, 42);
+            assert_eq!(response.data.len(), 1);
+            assert_eq!(response.data[0].b64_json, "fixture");
+            assert_eq!(id.as_deref(), Some("image-request"));
+        }
+    }
+}
+
 #[tokio::test]
 async fn invalid_responses_and_http_errors_keep_image_request_id_for_both_dialects() {
     let server = MockServer::start().await;
@@ -465,7 +496,6 @@ async fn invalid_responses_and_http_errors_keep_image_request_id_for_both_dialec
             json!({"created":1,"data":[{"b64_json":1}]}).to_string(),
             json!({"created":1,"data":[{"b64_json":"x","generation_id":1}]}).to_string(),
             json!({"created":1,"data":[],"background":"invalid"}).to_string(),
-            json!({"created":1,"data":[],"quality":"invalid"}).to_string(),
             json!({"created":1,"data":[],"size":1}).to_string(),
             "{".to_string(),
             "[]".to_string(),

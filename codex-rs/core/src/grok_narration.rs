@@ -42,6 +42,7 @@ pub(crate) fn commentary_turn_item(
         memory_citation: None,
         delivery: None,
         questions: None,
+        file_environment: None,
     }))
 }
 
