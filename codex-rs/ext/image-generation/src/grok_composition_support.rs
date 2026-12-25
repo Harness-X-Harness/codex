@@ -190,10 +190,11 @@ impl Harness {
     }
 
     pub fn tools(&self) -> Vec<Arc<dyn ToolExecutor>> {
+        let step = ExtensionData::new("step-composition");
         self.registry
             .tool_contributors()
             .iter()
-            .flat_map(|contributor| contributor.tools(&self.session, &self.thread))
+            .flat_map(|contributor| contributor.tools_for_step(&self.session, &self.thread, &step))
             .collect()
     }
 
