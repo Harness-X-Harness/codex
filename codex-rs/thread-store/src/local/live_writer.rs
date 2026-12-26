@@ -39,7 +39,7 @@ pub(super) async fn create_thread(
         && let (Some(parent), Some(base)) = (params.forked_from_id, params.history_base)
     {
         let lineage = store.resolve_rollout_lineage_for_reference(parent).await?;
-        super::model_context::next_fork_item_ordinal(lineage, base).await?
+        super::model_context::next_fork_item_ordinal(store, lineage, base).await?
     } else {
         0
     };

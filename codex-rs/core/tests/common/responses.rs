@@ -50,13 +50,44 @@ use wiremock::matchers::header;
 use wiremock::matchers::method;
 use wiremock::matchers::path_regex;
 
+#[path = "responses_grok.rs"]
+mod grok;
+use grok::GrokHostedReplay;
+
+#[cfg(test)]
+#[path = "responses_grok_tests.rs"]
+mod grok_tests;
+
 #[derive(Debug, Clone)]
 pub struct ResponseMock {
     requests: Arc<Mutex<Vec<ResponsesRequest>>>,
+    grok_hosted_replay: GrokHostedReplay,
     request_log_updated: Arc<Notify>,
 }
 
 impl ResponseMock {
+    fn new() -> Self {
+        Self {
+            requests: Arc::new(Mutex::new(Vec::new())),
+            grok_hosted_replay: GrokHostedReplay::default(),
+            request_log_updated: Arc::default(),
+        }
+    }
+
+    fn observe_request(&self, request: &wiremock::Request, matched: bool) -> bool {
+        // Keep matches visible even if validation panics in wiremock's connection task.
+        if matched {
+            self.requests
+                .lock()
+                .unwrap()
+                .push(ResponsesRequest(request.clone()));
+            self.request_log_updated.notify_waiters();
+        }
+        // A fallback mock may still serve a rejected request.
+        validate_request_body_invariants(request, &self.grok_hosted_replay);
+        matched
+    }
+
     /// Wait for the matching request at zero-based `index`, even if it already arrived.
     pub async fn wait_for_request(&self, index: usize) -> ResponsesRequest {
         loop {
@@ -64,7 +95,7 @@ impl ResponseMock {
             let request = self.requests.lock().unwrap().get(index).cloned();
             if let Some(request) = request {
                 // A panic in wiremock's connection task won't fail the waiting test.
-                validate_request_body_invariants(&request.0);
+                validate_request_body_invariants(&request.0, &self.grok_hosted_replay);
                 return request;
             }
             notified.await;
@@ -1235,27 +1266,18 @@ pub async fn mount_response_handler(
 }
 
 fn base_mock(matcher: impl Match + 'static) -> (MockBuilder, ResponseMock) {
-    let response_mock = ResponseMock {
-        requests: Arc::default(),
-        request_log_updated: Arc::default(),
-    };
+    base_mock_with_recorder(matcher, ResponseMock::new())
+}
+
+fn base_mock_with_recorder(
+    matcher: impl Match + 'static,
+    response_mock: ResponseMock,
+) -> (MockBuilder, ResponseMock) {
     let recorder = response_mock.clone();
     let mock = Mock::given(method("POST"))
         .and(path_regex(".*/responses$"))
         .and(move |request: &wiremock::Request| {
-            let matched = matcher.matches(request);
-            // Keep matches visible even if validation panics in wiremock's connection task.
-            if matched {
-                recorder
-                    .requests
-                    .lock()
-                    .unwrap()
-                    .push(ResponsesRequest(request.clone()));
-                recorder.request_log_updated.notify_waiters();
-            }
-            // A fallback mock may still serve a rejected request.
-            validate_request_body_invariants(request);
-            matched
+            recorder.observe_request(request, matcher.matches(request))
         });
     (mock, response_mock)
 }
@@ -1715,6 +1737,30 @@ pub async fn mount_function_call_agent_response(
 /// POST to `/v1/responses`. Panics if more requests are received than bodies
 /// provided. Also asserts the exact number of expected calls.
 pub async fn mount_sse_sequence(server: &MockServer, bodies: Vec<String>) -> ResponseMock {
+    mount_sse_sequence_with_recorder(server, bodies, ResponseMock::new()).await
+}
+
+/// Grok-only fixture opt-in: completed X calls replay without local outputs.
+/// Only the exact validated fixture objects (with status omitted) are exempt;
+/// unregistered raw custom calls are rejected. All remaining calls and outputs
+/// still go through the stock pairing checks.
+pub async fn mount_grok_sse_sequence(
+    server: &MockServer,
+    bodies: Vec<String>,
+    completed_x_calls: &[Value],
+) -> ResponseMock {
+    let response_mock = ResponseMock {
+        grok_hosted_replay: GrokHostedReplay::new(completed_x_calls),
+        ..ResponseMock::new()
+    };
+    mount_sse_sequence_with_recorder(server, bodies, response_mock).await
+}
+
+async fn mount_sse_sequence_with_recorder(
+    server: &MockServer,
+    bodies: Vec<String>,
+    response_mock: ResponseMock,
+) -> ResponseMock {
     use std::sync::atomic::AtomicUsize;
     use std::sync::atomic::Ordering;
 
@@ -1743,7 +1789,7 @@ pub async fn mount_sse_sequence(server: &MockServer, bodies: Vec<String>) -> Res
         responses: bodies,
     };
 
-    let (mock, response_mock) = base_mock(any());
+    let (mock, response_mock) = base_mock_with_recorder(any(), response_mock);
     mock.respond_with(responder)
         .up_to_n_times(num_calls as u64)
         .expect(num_calls as u64)
@@ -1803,7 +1849,10 @@ pub async fn mount_response_sequence(
 /// - Every `tool_search_output` must match a prior `tool_search_call`.
 /// - Additionally, enforce symmetry: every `function_call`/`custom_tool_call`/
 ///   `tool_search_call` in the `input` must have a matching output entry.
-fn validate_request_body_invariants(request: &wiremock::Request) {
+fn validate_request_body_invariants(
+    request: &wiremock::Request,
+    grok_hosted_replay: &GrokHostedReplay,
+) {
     // Skip GET requests (e.g., /models)
     if request.method != "POST" || !request.url.path().ends_with("/responses") {
         return;
@@ -1822,6 +1871,9 @@ fn validate_request_body_invariants(request: &wiremock::Request) {
         .get("input")
         .and_then(Value::as_array)
         .expect("input array not found in request");
+
+    let local_items = grok_hosted_replay.local_items(items);
+    let items = local_items.as_ref();
 
     use std::collections::HashSet;
 

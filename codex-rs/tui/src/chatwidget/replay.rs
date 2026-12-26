@@ -925,7 +925,6 @@ impl ChatWidget {
                 }
             }
             ThreadItemPayload::WebSearch(item) => {
-                self.on_web_search_begin(item.id.clone());
                 self.on_web_search_end(
                     item.id,
                     item.query,

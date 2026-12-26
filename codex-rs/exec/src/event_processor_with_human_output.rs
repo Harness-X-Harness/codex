@@ -560,7 +560,10 @@ fn config_summary_entries(
             ),
         ),
     ];
-    if config.model_provider.wire_api == WireApi::Responses {
+    if matches!(
+        config.model_provider.wire_api,
+        WireApi::Responses | WireApi::GrokResponses
+    ) {
         entries.push((
             "reasoning effort",
             session_configured_event

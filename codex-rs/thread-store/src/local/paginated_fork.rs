@@ -95,6 +95,7 @@ async fn read_fork_history(
     let history_base = history_base_at_boundary(store, thread_id, boundary, &lineage).await?;
     drop(source_writer_guard);
     let model_context = model_context::load_for_fork(
+        store,
         store.config.codex_home.as_path(),
         lineage.clone(),
         history_base,

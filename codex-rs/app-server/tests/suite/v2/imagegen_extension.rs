@@ -1168,7 +1168,7 @@ async fn standalone_image_generation_is_exposed_in_code_mode_only() -> Result<()
 
     assert!(response_mock.single_request().body_contains_text(
         r#"declare const tools: { image_gen__imagegen(args: {
-  num_last_images_to_include?: number | null;
+  num_last_images_to_include?: number /* minimum: 1.0, maximum: 5.0 */ | null;
   prompt: string;
   referenced_image_paths?: Array<string> | null;
   // Whether the output should have a transparent background. Defaults to false.

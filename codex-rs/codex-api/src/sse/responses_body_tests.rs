@@ -1,8 +1,10 @@
 #![cfg(test)]
 //! Checks that HTTP body cleanup cannot delay or change the result of a Responses stream.
 
-use super::spawn_response_stream;
+use super::spawn_response_stream_with_search;
+use crate::ApiDialect;
 use crate::common::ResponseEvent;
+use crate::common::SearchActivityAdmission;
 use bytes::Bytes;
 use codex_client::StreamResponse;
 use futures::StreamExt;
@@ -34,7 +36,7 @@ async fn complete_before_final_chunk(
     });
     let mut headers = HeaderMap::new();
     headers.insert(TRANSFER_ENCODING, HeaderValue::from_static("chunked"));
-    let events: Vec<_> = spawn_response_stream(
+    let events: Vec<_> = spawn_response_stream_with_search(
         StreamResponse {
             status: StatusCode::OK,
             headers,
@@ -43,6 +45,8 @@ async fn complete_before_final_chunk(
         Duration::from_secs(60),
         /*telemetry*/ None,
         /*turn_state*/ None,
+        ApiDialect::OpenAi,
+        SearchActivityAdmission::Disabled,
     )
     .try_collect()
     .await
