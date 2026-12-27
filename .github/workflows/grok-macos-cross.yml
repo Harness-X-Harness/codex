@@ -1,0 +1,138 @@
+name: Grok macOS cross-build experiment
+
+# This is a compile-only experiment, deliberately outside the formal Grok
+# package and Live workflows. A Linux-built Mach-O is not native acceptance.
+on:
+  push:
+    branches: ["grok-cross/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  macos-arm64-cross:
+    name: Cross-compile aarch64-apple-darwin on Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 170
+    env:
+      CARGO_BUILD_JOBS: "2"
+      CARGO_INCREMENTAL: "0"
+      # Diagnostic binaries only: avoid spending disk on Apple symbol bundles.
+      CARGO_PROFILE_RELEASE_DEBUG: "0"
+      CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO: "off"
+      TARGET: aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-ci
+        with:
+          configure-linux-user-namespaces: "false"
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@d124f86f28ff42855784ff3319f48ac182c248f8 # 1.99.1
+        with:
+          targets: aarch64-apple-darwin
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: 0.14.0
+          use-cache: false
+      - name: Configure Darwin target tools without Apple SDK installation
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_OS/$RUNNER_ARCH" = Linux/X64
+          test -z "${SDKROOT:-}"
+          tools="$RUNNER_TEMP/grok-darwin-tools"
+          evidence="$RUNNER_TEMP/grok-cross-evidence"
+          mkdir -p "$tools" "$evidence"
+          cat > "$tools/cc" <<'SH'
+          #!/usr/bin/env bash
+          exec zig cc -target aarch64-macos "$@"
+          SH
+          cat > "$tools/cxx" <<'SH'
+          #!/usr/bin/env bash
+          exec zig c++ -target aarch64-macos "$@"
+          SH
+          cat > "$tools/ar" <<'SH'
+          #!/usr/bin/env bash
+          exec zig ar "$@"
+          SH
+          chmod +x "$tools/"{cc,cxx,ar}
+          {
+            echo "CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER=$tools/cc"
+            echo "CC_aarch64_apple_darwin=$tools/cc"
+            echo "CXX_aarch64_apple_darwin=$tools/cxx"
+            echo "AR_aarch64_apple_darwin=$tools/ar"
+            echo "RUSTC_WRAPPER="
+          } >> "$GITHUB_ENV"
+          {
+            git rev-parse HEAD
+            rustc -vV
+            cargo -vV
+            zig version
+            df -h "$CARGO_TARGET_DIR"
+          } | tee "$evidence/toolchain.txt"
+      - name: Prove the cross linker emits an ARM64 executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/grok-cross-evidence"
+          printf 'fn main() { println!("darwin cross-link smoke"); }\n' > "$RUNNER_TEMP/hello.rs"
+          rustc --target "$TARGET" -C linker="$CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER" -O \
+            "$RUNNER_TEMP/hello.rs" -o "$RUNNER_TEMP/hello"
+          file "$RUNNER_TEMP/hello" | tee "$evidence/linker-smoke.txt"
+          grep -F 'Mach-O 64-bit arm64 executable' "$evidence/linker-smoke.txt"
+      - uses: ./.github/actions/setup-rusty-v8
+        with:
+          target: aarch64-apple-darwin
+      - name: Compile the three actual Grok binaries
+        working-directory: codex-rs
+        shell: bash
+        run: |
+          set -euo pipefail
+          export STABLE_GIT_COMMIT="$(git rev-parse HEAD)"
+          test "$STABLE_GIT_COMMIT" = "$GITHUB_SHA"
+          cargo build --locked --release --target "$TARGET" \
+            --bin codex --bin codex-code-mode-host --bin codex-exec-server \
+            2>&1 | tee "$RUNNER_TEMP/grok-cross-evidence/build.log"
+      - name: Inspect and archive cross-built executables (not native proof)
+        shell: bash
+        run: |
+          set -euo pipefail
+          release="$CARGO_TARGET_DIR/$TARGET/release"
+          evidence="$RUNNER_TEMP/grok-cross-evidence"
+          python3 - "$release" "$evidence" <<'PY'
+          import hashlib, json, os, pathlib, struct, sys
+          root, evidence = map(pathlib.Path, sys.argv[1:])
+          files = {}
+          for name in ("codex", "codex-code-mode-host", "codex-exec-server"):
+              path = root / name
+              assert path.is_file() and os.access(path, os.X_OK), name
+              with path.open("rb") as f:
+                  magic, cpu_type, _, file_type = struct.unpack("<4I", f.read(16))
+                  assert (magic, cpu_type, file_type) == (0xfeedfacf, 0x0100000c, 2), name
+                  f.seek(0)
+                  files[name] = {"size": path.stat().st_size, "sha256": hashlib.file_digest(f, "sha256").hexdigest()}
+          manifest = {"source_sha": os.environ["GITHUB_SHA"], "target": os.environ["TARGET"],
+                      "compile_only": True, "native_runtime_verified": False, "files": files}
+          (evidence / "cross-binaries.json").write_text(json.dumps(manifest, indent=2) + "\n")
+          print(json.dumps(manifest, indent=2))
+          PY
+          file "$release/"{codex,codex-code-mode-host,codex-exec-server}
+          tar -czf "$RUNNER_TEMP/grok-cross-macos-arm64.tar.gz" -C "$release" codex codex-code-mode-host codex-exec-server
+          sha256sum "$RUNNER_TEMP/grok-cross-macos-arm64.tar.gz" > "$evidence/archive.sha256"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: grok-cross-macos-arm64-unverified-${{ github.sha }}
+          path: ${{ runner.temp }}/grok-cross-macos-arm64.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() }}
+        with:
+          name: grok-cross-macos-arm64-evidence-${{ github.sha }}
+          path: ${{ runner.temp }}/grok-cross-evidence
+          if-no-files-found: warn
+          retention-days: 7
