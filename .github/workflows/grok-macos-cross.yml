@@ -133,18 +133,21 @@ jobs:
           #!/usr/bin/env bash
           exec zig ar "$@"
           SH
-          cat > "$tools/link" <<'SH'
+          mkdir -p "$tools/linker"
+          # Rust infers the linker flavor from the basename. Keep `cc` so
+          # rustc emits driver flags, not raw ld64 flags such as -platform_version.
+          cat > "$tools/linker/cc" <<'SH'
           #!/usr/bin/env bash
           set -euo pipefail
           sdk="$GROK_OPEN_SDK"
           # Apply the sysroot only at final Rust/native linking. Preserve the
           # previously verified Zig C/C++ compilation and headers.
-          exec "$(dirname "$0")/cc" --sysroot="$sdk" \
+          exec "$(dirname "$0")/../cc" --sysroot="$sdk" \
             -L"$sdk/usr/lib" -F"$sdk/System/Library/Frameworks" "$@"
           SH
-          chmod +x "$tools/"{cc,cxx,ar,link}
+          chmod +x "$tools/"{cc,cxx,ar} "$tools/linker/cc"
           {
-            echo "CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER=$tools/link"
+            echo "CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER=$tools/linker/cc"
             echo "CC_aarch64_apple_darwin=$tools/cc"
             echo "CXX_aarch64_apple_darwin=$tools/cxx"
             echo "AR_aarch64_apple_darwin=$tools/ar"
