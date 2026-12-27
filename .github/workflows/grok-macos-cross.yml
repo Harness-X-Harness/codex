@@ -134,20 +134,30 @@ jobs:
           exec zig ar "$@"
           SH
           mkdir -p "$tools/linker"
-          # Rust infers the linker flavor from the basename. Keep `cc` so
-          # rustc emits driver flags, not raw ld64 flags such as -platform_version.
+          # Keep the proven Zig C/C++ compilation. Its Mach-O final linker
+          # crashed on the actual V8-containing binary; use the LLD shipped
+          # with our already-pinned Rust toolchain for final links instead.
+          lld="$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld"
+          test -x "$lld"
+          command -v clang-18
+          cat > "$tools/linker/ld64.lld" <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          exec "$GROK_RUST_LLD" -flavor darwin "$@"
+          SH
+          # The basename cc makes rustc use the Clang driver argument flavor.
           cat > "$tools/linker/cc" <<'SH'
           #!/usr/bin/env bash
           set -euo pipefail
           sdk="$GROK_OPEN_SDK"
-          # Apply SDK search paths only at final linking. Zig 0.14 prepends
-          # --sysroot to absolute -L paths, including Cargo build outputs;
-          # instead use explicit paths (MachO resolves reexports by basename).
-          exec "$(dirname "$0")/../cc" \
-            -L"$sdk/usr/lib" -F"$sdk/System/Library/Frameworks" "$@"
+          exec clang-18 --target=arm64-apple-macos11.0 \
+            -fuse-ld=lld --ld-path="$(dirname "$0")/ld64.lld" \
+            -isysroot "$sdk" -L"$sdk/usr/lib" \
+            -F"$sdk/System/Library/Frameworks" "$@"
           SH
-          chmod +x "$tools/"{cc,cxx,ar} "$tools/linker/cc"
+          chmod +x "$tools/"{cc,cxx,ar} "$tools/linker/"{cc,ld64.lld}
           {
+            echo "GROK_RUST_LLD=$lld"
             echo "CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER=$tools/linker/cc"
             echo "CC_aarch64_apple_darwin=$tools/cc"
             echo "CXX_aarch64_apple_darwin=$tools/cxx"
@@ -159,6 +169,8 @@ jobs:
             rustc -vV
             cargo -vV
             zig version
+            clang-18 --version
+            "$lld" -flavor darwin --version
             df -h "$CARGO_TARGET_DIR"
           } | tee "$evidence/toolchain.txt"
       - name: Prove the cross linker emits an ARM64 executable
@@ -191,8 +203,9 @@ jobs:
                      CFNetworkCopyProxiesForURL(0, 0) == 0;
           }
           C
+          "$CC_aarch64_apple_darwin" -c "$RUNNER_TEMP/system-links.c" -o "$RUNNER_TEMP/system-links.o"
           "$CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER" \
-            "$RUNNER_TEMP/system-links.c" -lobjc -liconv -framework CFNetwork \
+            "$RUNNER_TEMP/system-links.o" -nodefaultlibs -lSystem -lobjc -liconv -framework CFNetwork \
             -framework Foundation -framework CoreFoundation -framework Security \
             -framework CoreGraphics -framework AppKit -framework CoreAudio \
             -framework AudioToolbox -framework IOKit -framework LocalAuthentication \
