@@ -38,7 +38,63 @@ jobs:
         with:
           version: 0.14.0
           use-cache: false
-      - name: Configure Darwin target tools without Apple SDK installation
+      - name: Install pinned open-source Darwin link metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/grok-open-sdk" "$RUNNER_TEMP/grok-cross-evidence"
+          evidence="$RUNNER_TEMP/grok-cross-evidence"
+          archive="$RUNNER_TEMP/MacOSX26.5-open-sdk-c5f472a.tar.xz"
+          curl --fail --location --retry 3 --retry-delay 2 \
+            -o "$archive" \
+            https://github.com/tpoechtrager/osxcross-open-sdk/releases/download/c5f472a/MacOSX26.5-open-sdk-c5f472a.tar.xz
+          echo "8d47392136faf4d4052eec828c3efac8fed723e0361ae93f39f1b414a9f0018d  $archive" | sha256sum -c - | tee "$evidence/open-sdk.sha256"
+          tar -xJf "$archive" -C "$RUNNER_TEMP/grok-open-sdk"
+          sdk="$RUNNER_TEMP/grok-open-sdk/MacOSX26.5.sdk"
+          test -s "$sdk/usr/lib/libobjc.tbd"
+          test -s "$sdk/usr/lib/libiconv.tbd"
+          test -s "$sdk/usr/lib/libSystem.tbd"
+          cp "$sdk/SDKSettings.json" "$evidence/open-sdk-settings.json"
+          cp "$sdk/usr/share/licenses/open-sdk/LICENSES.md" "$evidence/open-sdk-licenses.md"
+          # The Open SDK omits CFNetwork. These are ONLY documented public
+          # imports used by codex-rs/http-client/src/outbound_proxy/macos.rs.
+          # https://developer.apple.com/documentation/cfnetwork/
+          # https://developer.apple.com/documentation/cfnetwork/property-keys
+          # https://developer.apple.com/documentation/cfnetwork/proxy-types
+          # The actual implementation is loaded from the macOS system framework;
+          # no code, replacement implementation, or proprietary SDK is shipped.
+          fw="$sdk/System/Library/Frameworks/CFNetwork.framework"
+          test ! -e "$fw"
+          mkdir -p "$fw/Versions/A"
+          cat > "$fw/Versions/A/CFNetwork.tbd" <<'TBD'
+          --- !tapi-tbd
+          tbd-version: 4
+          targets: [ arm64-macos ]
+          install-name: '/System/Library/Frameworks/CFNetwork.framework/Versions/A/CFNetwork'
+          current-version: 1.0.0
+          compatibility-version: 1.0.0
+          exports:
+            - targets: [ arm64-macos ]
+              symbols: [ _CFNetworkCopyProxiesForURL,
+                         _CFNetworkExecuteProxyAutoConfigurationURL,
+                         _CFNetworkExecuteProxyAutoConfigurationScript,
+                         _kCFProxyTypeKey, _kCFProxyHostNameKey,
+                         _kCFProxyPortNumberKey, _kCFProxyAutoConfigurationURLKey,
+                         _kCFProxyAutoConfigurationJavaScriptKey,
+                         _kCFProxyTypeNone, _kCFProxyTypeHTTP, _kCFProxyTypeHTTPS,
+                         _kCFProxyTypeSOCKS, _kCFProxyTypeAutoConfigurationURL,
+                         _kCFProxyTypeAutoConfigurationJavaScript ]
+          ...
+          TBD
+          ln -s A "$fw/Versions/Current"
+          ln -s Versions/Current/CFNetwork.tbd "$fw/CFNetwork.tbd"
+          cp "$fw/Versions/A/CFNetwork.tbd" "$evidence/cfnetwork-public-imports.tbd"
+          for name in AppKit Foundation CoreFoundation CoreGraphics SystemConfiguration \
+              AudioToolbox CoreAudio IOKit LocalAuthentication Security CoreServices CFNetwork; do
+            test -s "$sdk/System/Library/Frameworks/$name.framework/$name.tbd"
+          done
+          echo "GROK_OPEN_SDK=$sdk" >> "$GITHUB_ENV"
+      - name: Configure Darwin target tools with open-source SDK link metadata
         shell: bash
         run: |
           set -euo pipefail
@@ -77,9 +133,18 @@ jobs:
           #!/usr/bin/env bash
           exec zig ar "$@"
           SH
-          chmod +x "$tools/"{cc,cxx,ar}
+          cat > "$tools/link" <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          sdk="$GROK_OPEN_SDK"
+          # Apply the sysroot only at final Rust/native linking. Preserve the
+          # previously verified Zig C/C++ compilation and headers.
+          exec "$(dirname "$0")/cc" --sysroot="$sdk" \
+            -L"$sdk/usr/lib" -F"$sdk/System/Library/Frameworks" "$@"
+          SH
+          chmod +x "$tools/"{cc,cxx,ar,link}
           {
-            echo "CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER=$tools/cc"
+            echo "CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER=$tools/link"
             echo "CC_aarch64_apple_darwin=$tools/cc"
             echo "CXX_aarch64_apple_darwin=$tools/cxx"
             echo "AR_aarch64_apple_darwin=$tools/ar"
@@ -110,6 +175,27 @@ jobs:
             -x c++ -c "$RUNNER_TEMP/target-probe.c" -o "$RUNNER_TEMP/target-probe-cxx.o"
           file "$RUNNER_TEMP/target-probe.o" "$RUNNER_TEMP/target-probe-cxx.o" | tee "$evidence/cc-smoke.txt"
           test "$(grep -c 'Mach-O 64-bit arm64 object' "$evidence/cc-smoke.txt")" = 2
+          # Link real public exports, so the sysroot is exercised before
+          # the expensive Cargo build. This is never executed on Linux.
+          cat > "$RUNNER_TEMP/system-links.c" <<'C'
+          extern void *objc_getClass(const char *);
+          extern void *iconv_open(const char *, const char *);
+          extern void *CFNetworkCopyProxiesForURL(const void *, const void *);
+          int main(void) {
+              return objc_getClass("NSObject") == 0 ||
+                     iconv_open("UTF-8", "UTF-8") == 0 ||
+                     CFNetworkCopyProxiesForURL(0, 0) == 0;
+          }
+          C
+          "$CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER" \
+            "$RUNNER_TEMP/system-links.c" -lobjc -liconv -framework CFNetwork \
+            -framework Foundation -framework CoreFoundation -framework Security \
+            -framework CoreGraphics -framework AppKit -framework CoreAudio \
+            -framework AudioToolbox -framework IOKit -framework LocalAuthentication \
+            -framework CoreServices -framework SystemConfiguration \
+            -o "$RUNNER_TEMP/system-links"
+          file "$RUNNER_TEMP/system-links" | tee "$evidence/system-link-smoke.txt"
+          grep -F 'Mach-O 64-bit arm64 executable' "$evidence/system-link-smoke.txt"
       - uses: ./.github/actions/setup-rusty-v8
         with:
           target: aarch64-apple-darwin
@@ -139,10 +225,30 @@ jobs:
               with path.open("rb") as f:
                   magic, cpu_type, _, file_type = struct.unpack("<4I", f.read(16))
                   assert (magic, cpu_type, file_type) == (0xfeedfacf, 0x0100000c, 2), name
+                  # Mach-O 64-bit header: remaining ncmds, sizeofcmds, flags, reserved.
+                  commands, commands_size, _, _ = struct.unpack("<4I", f.read(16))
+                  end = 32 + commands_size
+                  assert end <= path.stat().st_size, name
+                  dylibs = []
+                  for _ in range(commands):
+                      offset = f.tell()
+                      cmd, size = struct.unpack("<2I", f.read(8))
+                      assert size >= 8 and offset + size <= end, (name, cmd, size)
+                      if cmd in (0xc, 0x80000018, 0x8000001f, 0x20, 0x80000023):
+                          name_offset, = struct.unpack("<I", f.read(4))
+                          assert 24 <= name_offset < size, (name, cmd)
+                          f.seek(offset + name_offset)
+                          dylib = f.read(size - name_offset).split(b"\0", 1)[0].decode()
+                          assert dylib.startswith(("/usr/lib/", "/System/Library/Frameworks/")), (name, dylib)
+                          dylibs.append(dylib)
+                      f.seek(offset + size)
+                  assert f.tell() == end and dylibs, name
                   f.seek(0)
-                  files[name] = {"size": path.stat().st_size, "sha256": hashlib.file_digest(f, "sha256").hexdigest()}
+                  files[name] = {"size": path.stat().st_size, "sha256": hashlib.file_digest(f, "sha256").hexdigest(),
+                                 "system_dylibs": sorted(set(dylibs))}
           manifest = {"source_sha": os.environ["GITHUB_SHA"], "target": os.environ["TARGET"],
-                      "compile_only": True, "native_runtime_verified": False, "files": files}
+                      "compile_only": True, "native_runtime_verified": False,
+                      "open_sdk": "26.5-c5f472a", "files": files}
           (evidence / "cross-binaries.json").write_text(json.dumps(manifest, indent=2) + "\n")
           print(json.dumps(manifest, indent=2))
           PY
