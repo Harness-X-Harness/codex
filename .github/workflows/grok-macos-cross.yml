@@ -140,9 +140,10 @@ jobs:
           #!/usr/bin/env bash
           set -euo pipefail
           sdk="$GROK_OPEN_SDK"
-          # Apply the sysroot only at final Rust/native linking. Preserve the
-          # previously verified Zig C/C++ compilation and headers.
-          exec "$(dirname "$0")/../cc" --sysroot="$sdk" \
+          # Apply SDK search paths only at final linking. Zig 0.14 prepends
+          # --sysroot to absolute -L paths, including Cargo build outputs;
+          # instead use explicit paths (MachO resolves reexports by basename).
+          exec "$(dirname "$0")/../cc" \
             -L"$sdk/usr/lib" -F"$sdk/System/Library/Frameworks" "$@"
           SH
           chmod +x "$tools/"{cc,cxx,ar} "$tools/linker/cc"
