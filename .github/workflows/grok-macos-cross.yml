@@ -49,11 +49,29 @@ jobs:
           mkdir -p "$tools" "$evidence"
           cat > "$tools/cc" <<'SH'
           #!/usr/bin/env bash
-          exec zig cc -target aarch64-macos "$@"
+          # cc-rs uses Clang's Darwin architecture spelling; Zig 0.14 uses
+          # aarch64. Normalize only the exact equivalent target flag.
+          args=()
+          for arg in "$@"; do
+            case "$arg" in
+              --target=arm64-apple-macosx) ;;
+              *) args+=("$arg") ;;
+            esac
+          done
+          exec zig cc -target aarch64-macos "${args[@]}"
           SH
           cat > "$tools/cxx" <<'SH'
           #!/usr/bin/env bash
-          exec zig c++ -target aarch64-macos "$@"
+          # cc-rs uses Clang's Darwin architecture spelling; Zig 0.14 uses
+          # aarch64. Normalize only the exact equivalent target flag.
+          args=()
+          for arg in "$@"; do
+            case "$arg" in
+              --target=arm64-apple-macosx) ;;
+              *) args+=("$arg") ;;
+            esac
+          done
+          exec zig c++ -target aarch64-macos "${args[@]}"
           SH
           cat > "$tools/ar" <<'SH'
           #!/usr/bin/env bash
@@ -84,6 +102,14 @@ jobs:
             "$RUNNER_TEMP/hello.rs" -o "$RUNNER_TEMP/hello"
           file "$RUNNER_TEMP/hello" | tee "$evidence/linker-smoke.txt"
           grep -F 'Mach-O 64-bit arm64 executable' "$evidence/linker-smoke.txt"
+          # Exercise the exact cc-rs target spelling used by ring and AWS-LC.
+          printf 'int grok_cross_probe(void) { return 7; }\n' > "$RUNNER_TEMP/target-probe.c"
+          "$CC_aarch64_apple_darwin" --target=arm64-apple-macosx -mmacosx-version-min=11.0 \
+            -c "$RUNNER_TEMP/target-probe.c" -o "$RUNNER_TEMP/target-probe.o"
+          "$CXX_aarch64_apple_darwin" --target=arm64-apple-macosx -mmacosx-version-min=11.0 \
+            -x c++ -c "$RUNNER_TEMP/target-probe.c" -o "$RUNNER_TEMP/target-probe-cxx.o"
+          file "$RUNNER_TEMP/target-probe.o" "$RUNNER_TEMP/target-probe-cxx.o" | tee "$evidence/cc-smoke.txt"
+          test "$(grep -c 'Mach-O 64-bit arm64 object' "$evidence/cc-smoke.txt")" = 2
       - uses: ./.github/actions/setup-rusty-v8
         with:
           target: aarch64-apple-darwin
